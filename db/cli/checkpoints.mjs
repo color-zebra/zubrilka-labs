@@ -19,6 +19,9 @@ function readCheckpoints() {
 
 export const checkpoints = readCheckpoints();
 
+/** Уроки, которые открывает ученик. Остальные точки — «после последнего урока» — нужны только проверкам. */
+export const lessons = [...checkpoints.keys()].filter((name) => /^\d-\d+$/.test(name));
+
 function readSteps(lesson) {
   const files = readdirSync(STEPS);
   return checkpoints.get(lesson).steps.map((number) => {
@@ -30,7 +33,7 @@ function readSteps(lesson) {
 
 /** Имя шаблона; собирает его, если ещё нет или шаги изменились. */
 export async function ensureTemplate(lesson, log = () => {}) {
-  const name = `point_${lesson.replace("-", "_")}`;
+  const name = `point_${lesson.replaceAll("-", "_")}`;
   const steps = readSteps(lesson);
   const fingerprint = createHash("sha256").update(JSON.stringify(steps)).digest("hex");
 

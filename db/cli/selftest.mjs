@@ -1,11 +1,12 @@
-// Самопроверка лаборатории для авторов и CI: на отдельной базе, файлы ученика не трогает.
+// Самопроверка лаборатории для авторов и CI: работает на базе klyuch_selftest, базу и файлы ученика не трогает.
 // Эталон обязан пройти свою проверку, неверный ответ — не пройти, а после всех эталонов урока
 // каждое задание state и rules по-прежнему выполнено.
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkpoints, openCheckpoint } from "./checkpoints.mjs";
-import { checkTask, loadLesson, solutionFile } from "./check.mjs";
+import { checkpoints, ensureTemplate, lessons, openCheckpoint } from "./checkpoints.mjs";
+import { checkTask, lessonFiles, loadLesson, solutionFile } from "./check.mjs";
 import { withDb, WORK_DB } from "./db.mjs";
 
 export async function selftest() {
@@ -19,13 +20,15 @@ export async function selftest() {
     if (!ok && problems) console.log(problems.join("\n"));
   };
 
-  for (const lesson of checkpoints.keys()) {
+  for (const point of checkpoints.keys()) await ensureTemplate(point);
+  for (const lesson of lessons) {
     await openCheckpoint(lesson);
     const config = await loadLesson(lesson);
     if (!config) {
       console.log(`     ${lesson}: точка собрана, заданий пока нет`);
       continue;
     }
+    if (existsSync(lessonFiles(lesson))) cpSync(lessonFiles(lesson), join(dir, lesson), { recursive: true });
     for (const [index, task] of config.tasks.entries()) {
       const number = index + 1;
       const name = `${lesson}, задание ${number}`;
@@ -37,7 +40,9 @@ export async function selftest() {
       const before = await checkTask(lesson, config, number, wrong);
       report(Boolean(before.problems), `${name}: неверный ответ отклонён`);
       if (task.kind !== "query") {
-        await withDb(WORK_DB, (db) => db.query(readFileSync(solution, "utf8")));
+        // Как у ученика: через psql, где работают \copy и \i.
+        const run = spawnSync("psql", ["-X1q", "-v", "ON_ERROR_STOP=1", "-d", WORK_DB, "-f", solution], { cwd: dir, encoding: "utf8" });
+        if (run.status !== 0) report(false, `${name}: эталон не выполнился`, [run.stderr]);
       }
       const after = await checkTask(lesson, config, number, solution);
       report(!after.skipped && !after.problems, `${name}: эталон принят`, after.problems);

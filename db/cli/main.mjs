@@ -1,8 +1,8 @@
 // Команда лаборатории: docker compose run --rm lab <команда> [урок] [задание]
 import { spawnSync } from "node:child_process";
-import { chownSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { checkpoints, currentLesson, openCheckpoint } from "./checkpoints.mjs";
-import { checkTask, loadLesson, readAnswer, solutionFile } from "./check.mjs";
+import { chownSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { currentLesson, lessons, openCheckpoint } from "./checkpoints.mjs";
+import { checkTask, lessonFiles, loadLesson, readAnswer, solutionFile } from "./check.mjs";
 
 const WORKSPACE = "/lab/workspace";
 const HELP = `Команды лаборатории (перед каждой — docker compose run --rm lab):
@@ -14,14 +14,14 @@ const HELP = `Команды лаборатории (перед каждой —
   reset           вернуть базу к началу текущего урока
   psql            консоль базы, выход — \\q
 
-Уроки: ${[...checkpoints.keys()].join(", ")}`;
+Уроки: ${lessons.join(", ")}`;
 
 /** Понятная человеку причина остановки — без стека. */
 class Stop extends Error {}
 
 function getLesson(value) {
-  if (checkpoints.has(value)) return value;
-  throw new Stop(`${value ? `Урока «${value}» нет.` : "Назовите урок."} Есть: ${[...checkpoints.keys()].join(", ")}.`);
+  if (lessons.includes(value)) return value;
+  throw new Stop(`${value ? `Урока «${value}» нет.` : "Назовите урок."} Есть: ${lessons.join(", ")}.`);
 }
 
 function getTask(config, value) {
@@ -61,6 +61,12 @@ function writeBlanks(lesson, config) {
     writeFileSync(file, `-- Урок ${lesson}, задание ${index + 1}\n${text}\n\n`);
     giveToOwner(file);
   }
+  if (!existsSync(lessonFiles(lesson))) return;
+  for (const name of readdirSync(lessonFiles(lesson))) {
+    if (existsSync(`${dir}/${name}`)) continue;
+    copyFileSync(`${lessonFiles(lesson)}/${name}`, `${dir}/${name}`);
+    giveToOwner(`${dir}/${name}`);
+  }
 }
 
 async function start(lesson) {
@@ -82,7 +88,12 @@ async function check(lesson, taskArg) {
   for (const number of numbers) {
     const { skipped, problems } = await checkTask(lesson, config, number, answerFile(lesson, number));
     if (skipped) console.log(`${number}. Файл workspace/${lesson}/${number}.sql пока пустой.`);
-    else if (problems) console.log(`${number}. Пока нет.\n${problems.join("\n")}`);
+    else if (problems) {
+      console.log(`${number}. Пока нет.\n${problems.join("\n")}`);
+      if (config.tasks[number - 1].kind !== "query") {
+        console.log(`  Проверка смотрит на базу. Если файл написан, но ещё не выполнен: lab run ${lesson} ${number}`);
+      }
+    }
     else {
       solved += 1;
       console.log(`${number}. Верно.`);
@@ -100,7 +111,8 @@ async function run(lesson, taskArg) {
   const number = getTask(await getLessonConfig(lesson), taskArg);
   const file = answerFile(lesson, number);
   if (!readAnswer(file)) throw new Stop(`Файл workspace/${lesson}/${number}.sql пока пустой.`);
-  return psql(["-v", "ON_ERROR_STOP=1", "-f", file]);
+  // Файл выполняется целиком или никак (-1): после ошибки в середине база остаётся прежней.
+  return psql(["-1", "-v", "ON_ERROR_STOP=1", "-f", file]);
 }
 
 async function solution(lesson, taskArg) {

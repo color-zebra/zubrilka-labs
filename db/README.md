@@ -30,7 +30,15 @@ docker compose run --rm lab start 1-1
 | `docker compose run --rm lab solution 1-3 2` | показывает решение |
 | `docker compose run --rm lab reset` | возвращает базу к началу текущего урока |
 
+Чтобы не печатать начало команды каждый раз, заведите короткое имя. Оно живёт, пока открыто окно терминала:
+
+- PowerShell — `function lab { docker compose run --rm lab @args }`;
+- bash, zsh, Git Bash — `lab() { docker compose run --rm lab "$@"; }`.
+
+Дальше хватит `lab start 1-3`.
+
 Свои запросы пишите в файлы `workspace/<урок>/<задание>.sql`. Ни `start`, ни `reset` готовые файлы не трогают.
+`run` выполняет файл целиком или, если в нём ошибка, не выполняет совсем.
 Уроки можно открывать в любом порядке: база каждого не зависит от того, как вы решили предыдущий.
 
 ## Закончить
@@ -42,3 +50,9 @@ docker compose run --rm lab start 1-1
 
 - **Порт занят.** База слушает 54320, веб-интерфейс — 54380. Поменяйте первое число в `ports` в `compose.yaml`.
 - **Обновили репозиторий.** Выполните `docker compose build lab` и `docker compose up -d`.
+
+## Для авторов
+
+- `docker compose run --rm lab selftest` — все эталоны проходят свои проверки, неверный ответ не проходит. Работает
+  на отдельной базе `klyuch_selftest`; база и файлы ученика остаются как были.
+- `node ../tools/compare-solutions.mjs <курс.yaml> 1` — решения в уроках практикума 1 совпадают с эталонами.

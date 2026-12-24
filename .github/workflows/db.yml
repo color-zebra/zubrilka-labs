@@ -26,7 +26,7 @@ jobs:
       - name: Поднять базу и веб-интерфейс
         run: docker compose up -d --wait postgres pgweb
       - name: Эталоны, проверки и контрольные точки
-        run: docker compose run --rm -e LAB_DATABASE=klyuch_selftest lab selftest
+        run: docker compose run --rm lab selftest
       - name: Путь ученика
         run: |
           docker compose run --rm lab start 1-4

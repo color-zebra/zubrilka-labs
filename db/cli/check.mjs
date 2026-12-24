@@ -1,5 +1,6 @@
 // Проверка заданий. Виды: query — сравнить ответ с эталоном; state — сравнить таблицы с точкой следующего урока;
-// rules — вставить хорошие и плохие строки и посмотреть, что скажет база. База после проверки не меняется.
+// rules — вставить хорошие и плохие строки и посмотреть, что скажет база; у state бывает и то и другое.
+// База после проверки не меняется.
 import { existsSync, readFileSync } from "node:fs";
 import { ensureTemplate } from "./checkpoints.mjs";
 import { explainDifference } from "./compare.mjs";
@@ -9,6 +10,9 @@ export async function loadLesson(lesson) {
   const file = `/lab/lessons/${lesson}/lesson.mjs`;
   return existsSync(file) ? (await import(file)).default : null;
 }
+
+/** Готовые файлы урока: start кладёт их рядом с заготовками. */
+export const lessonFiles = (lesson) => `/lab/lessons/${lesson}/files`;
 
 export const solutionFile = (lesson, task) => `/lab/lessons/${lesson}/solutions/${task}.sql`;
 
@@ -38,7 +42,12 @@ async function checkQuery(lesson, task, number, answerFile) {
   }
   return withDb(WORK_DB, (db) =>
     rollingBack(db, async () => {
-      const expected = await runQuery(db, readFileSync(solutionFile(lesson, number), "utf8"));
+      let expected;
+      try {
+        expected = await runQuery(db, readFileSync(solutionFile(lesson, number), "utf8"));
+      } catch (error) {
+        return { problems: ["  Этому заданию не хватает таблиц из предыдущих заданий урока.", ...describeError(error)] };
+      }
       let mine;
       try {
         mine = await runQuery(db, answer);
@@ -82,7 +91,7 @@ async function checkRules(task) {
         }
         await db.query("ROLLBACK TO probe");
         if (expected && !code) problems.push(`  База приняла то, что должна отвергнуть: ${what}.`);
-        else if (expected && code !== expected) {
+        else if (expected && ![expected].flat().includes(code)) {
           problems.push(`  ${what}: база отказала, но по другой причине — ${message}`);
         } else if (!expected && code) problems.push(`  Не получилось: ${what}. База ответила: ${message}`);
       }
@@ -95,6 +104,9 @@ async function checkRules(task) {
 export async function checkTask(lesson, config, number, answerFile) {
   const task = config.tasks[number - 1];
   if (task.kind === "query") return checkQuery(lesson, task, number, answerFile);
-  if (task.kind === "rules") return checkRules(task);
-  return checkState(task, config.after);
+  const problems = [];
+  if (task.compare) problems.push(...((await checkState(task, config.after)).problems ?? []));
+  // Правила — после таблиц: пока таблицы нет, пробные вставки только повторят ту же ошибку.
+  if (task.rules && !problems.length) problems.push(...((await checkRules(task)).problems ?? []));
+  return { problems: problems.length ? problems : null };
 }

@@ -1,7 +1,8 @@
 // Подключения к базе. Значения приходят строками, как их печатает psql: так их и сравниваем.
 import pg from "pg";
 
-export const WORK_DB = process.env.LAB_DATABASE ?? "klyuch";
+/** Рабочая база; у самопроверки своя, чтобы не стереть базу ученика. */
+export const WORK_DB = process.argv[2] === "selftest" ? "klyuch_selftest" : "klyuch";
 
 const RAW = { getTypeParser: () => (value) => value };
 
