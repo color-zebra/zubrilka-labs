@@ -17,14 +17,16 @@ jobs:
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: db
     steps:
       - uses: actions/checkout@v4
-      - name: Поднять базу и веб-интерфейс
-        run: docker compose up -d --wait postgres pgweb
+      - name: Поднять базу, веб-интерфейс и сервер для самопроверки
+        run: |
+          docker compose up -d --wait postgres pgweb
+          docker compose --profile selftest up -d server-selftest
       - name: Эталоны, проверки и контрольные точки
         run: docker compose run --rm lab selftest
       - name: Путь ученика
@@ -35,6 +37,12 @@ jobs:
           docker compose run --rm lab check 1-4 1
           docker compose run --rm lab reset
           curl --fail --silent http://localhost:54380/api/connection
+      - name: Путь ученика, второй практикум
+        run: |
+          docker compose run --rm lab start 2-3
+          docker compose --profile server up -d server
+          timeout 60 sh -c 'until curl --fail --silent http://localhost:54300/pool; do sleep 1; done'
+          docker compose run --rm lab load гонка
       - name: Журнал при ошибке
         if: failure()
         run: docker compose logs

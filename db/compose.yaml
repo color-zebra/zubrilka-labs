@@ -3,7 +3,8 @@ name: zubrilka-db
 services:
   postgres:
     image: postgres:18@sha256:979bccfde35445db618c65107d27d08c6c21339d8dc3ad4c830c6633947be0e4
-    command: postgres -c config_file=/etc/postgresql/postgresql.conf
+    # Счётчики запросов включены здесь, а не в postgresql.conf: так docker compose up сам заметит перемену и пересоздаст базу.
+    command: postgres -c config_file=/etc/postgresql/postgresql.conf -c shared_preload_libraries=pg_stat_statements
     environment:
       POSTGRES_PASSWORD: postgres
       # Русский порядок слов из ICU: одинаковый на любой системе.
@@ -44,12 +45,44 @@ services:
       PGUSER: student
       PGPASSWORD: student
       PGDATABASE: klyuch
+      SERVER_URL: http://server:3000
     volumes:
       - .:/lab:ro
       - ./workspace:/lab/workspace
+      - selftest:/selftest
     depends_on:
       postgres:
         condition: service_healthy
 
+  # Сервер «Ключа» для второго практикума: код — в workspace/server/src, после сохранения перезапускается сам.
+  server: &server
+    profiles: [server]
+    build: ./server
+    init: true
+    environment: &server-environment
+      PGHOST: postgres
+      PGUSER: student
+      PGPASSWORD: student
+      PGDATABASE: klyuch
+    volumes:
+      - ./workspace:/workspace:ro
+    ports:
+      - "127.0.0.1:54300:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Такой же сервер для lab selftest: своя база и свой код, работу ученика не трогает.
+  server-selftest:
+    <<: *server
+    profiles: [selftest]
+    environment:
+      <<: *server-environment
+      PGDATABASE: klyuch_selftest
+    volumes:
+      - selftest:/workspace:ro
+    ports: []
+
 volumes:
   data:
+  selftest:

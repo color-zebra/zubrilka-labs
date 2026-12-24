@@ -26,7 +26,7 @@ function readSolutions(lesson) {
         if (!quoted) break;
         lines.push(quoted[2]);
       }
-      return /```sql\n([\s\S]*?)\n```/.exec(lines.join("\n"))?.[1] ?? "";
+      return /```(?:sql|ts)\n([\s\S]*?)\n```/.exec(lines.join("\n"))?.[1] ?? "";
     });
 }
 
@@ -41,8 +41,8 @@ for (const [index, lesson] of lessons.entries()) {
     console.log(`${name}: решений в уроке ${inLesson.length}, в лаборатории ${inLab}`);
   }
   for (const [i, sql] of inLesson.entries()) {
-    const file = join(dir, `${i + 1}.sql`);
-    if (existsSync(file) && readFileSync(file, "utf8").trim() === sql.trim()) continue;
+    const file = ["sql", "ts"].map((type) => join(dir, `${i + 1}.${type}`)).find(existsSync);
+    if (file && readFileSync(file, "utf8").trim() === sql.trim()) continue;
     failures += 1;
     console.log(`${name}, задание ${i + 1}: решение в уроке и эталон различаются`);
   }

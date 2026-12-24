@@ -1,10 +1,11 @@
 // Команда лаборатории: docker compose run --rm lab <команда> [урок] [задание]
 import { spawnSync } from "node:child_process";
-import { chownSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { currentLesson, lessons, openCheckpoint } from "./checkpoints.mjs";
-import { checkTask, lessonFiles, loadLesson, readAnswer, solutionFile } from "./check.mjs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { checkpoints, currentLesson, lessons, openCheckpoint } from "./checkpoints.mjs";
+import { checkTask, FILES, lessonFiles, loadLesson, readAnswer, solutionFile } from "./check.mjs";
+import { giveToOwner, putServerCode } from "./server.mjs";
 
-const WORKSPACE = "/lab/workspace";
+const WORKSPACE = FILES;
 const HELP = `Команды лаборатории (перед каждой — docker compose run --rm lab):
 
   start 1-3       подготовить базу к уроку 1-3 и положить заготовки в workspace/1-3
@@ -12,6 +13,7 @@ const HELP = `Команды лаборатории (перед каждой —
   check 1-3       проверить все задания урока, check 1-3 2 — только второе
   solution 1-3 2  показать решение второго задания
   reset           вернуть базу к началу текущего урока
+  load кабинет    дать нагрузку на сервер или базу; без названия — список сценариев
   psql            консоль базы, выход — \\q
 
 Уроки: ${lessons.join(", ")}`;
@@ -32,49 +34,49 @@ function getTask(config, value) {
 
 async function getLessonConfig(lesson) {
   const config = await loadLesson(lesson);
-  if (!config) throw new Stop(`У урока ${lesson} пока нет заданий.`);
+  if (!config.tasks.length) throw new Stop(`В уроке ${lesson} проверять нечего: ответы — в самом уроке, под спойлерами.`);
   return config;
 }
 
 const answerFile = (lesson, number) => `${WORKSPACE}/${lesson}/${number}.sql`;
 
-/** Команда работает в контейнере от root; на Linux файлы должны достаться хозяину папки. */
-function giveToOwner(path) {
-  const { uid, gid } = statSync(WORKSPACE);
-  try {
-    chownSync(path, uid, gid);
-  } catch {
-    // На Windows и Mac прав Linux у папки нет — там это не нужно.
-  }
-}
-
 function writeBlanks(lesson, config) {
+  if (!config.tasks.length) return;
   const dir = `${WORKSPACE}/${lesson}`;
   if (!existsSync(dir)) {
     mkdirSync(dir);
-    giveToOwner(dir);
+    giveToOwner(dir, WORKSPACE);
   }
   for (const [index, task] of config.tasks.entries()) {
     const file = answerFile(lesson, index + 1);
-    if (existsSync(file)) continue;
+    if (task.kind === "server" || existsSync(file)) continue;
     const text = task.text.trim().split("\n").map((line) => `-- ${line.trim()}`.trimEnd()).join("\n");
     writeFileSync(file, `-- Урок ${lesson}, задание ${index + 1}\n${text}\n\n`);
-    giveToOwner(file);
+    giveToOwner(file, WORKSPACE);
   }
   if (!existsSync(lessonFiles(lesson))) return;
   for (const name of readdirSync(lessonFiles(lesson))) {
     if (existsSync(`${dir}/${name}`)) continue;
     copyFileSync(`${lessonFiles(lesson)}/${name}`, `${dir}/${name}`);
-    giveToOwner(`${dir}/${name}`);
+    giveToOwner(`${dir}/${name}`, WORKSPACE);
   }
+}
+
+function openServerCode(lesson) {
+  const { server } = checkpoints.get(lesson);
+  if (server.length === 0) return;
+  const { saved } = putServerCode(WORKSPACE, server);
+  if (saved) console.log(`Ваш прежний код сервера сохранён: workspace/${saved}`);
+  console.log("Код сервера: workspace/server/src. Адрес: http://localhost:54300");
 }
 
 async function start(lesson) {
   const config = await loadLesson(lesson);
   await openCheckpoint(lesson, console.log);
-  if (config) writeBlanks(lesson, config);
-  console.log(`База готова к уроку ${lesson}${config ? ` «${config.title}»` : ""}.`);
-  if (config) console.log(`Ваши файлы: workspace/${lesson}. Веб-интерфейс: http://localhost:54380`);
+  writeBlanks(lesson, config);
+  openServerCode(lesson);
+  console.log(`База готова к уроку ${lesson} «${config.title}».`);
+  if (config.tasks.some(({ kind }) => kind !== "server")) console.log(`Ваши файлы: workspace/${lesson}. Веб-интерфейс: http://localhost:54380`);
 }
 
 async function requireOpened(lesson) {
@@ -96,7 +98,7 @@ async function check(lesson, taskArg) {
     if (skipped) console.log(`${number}. Файл workspace/${lesson}/${number}.sql пока пустой.`);
     else if (problems) {
       console.log(`${number}. Пока нет.\n${problems.join("\n")}`);
-      if (config.tasks[number - 1].kind !== "query") {
+      if (config.tasks[number - 1].kind === "state") {
         console.log(`  Проверка смотрит на базу. Если файл написан, но ещё не выполнен: lab run ${lesson} ${number}`);
       }
     }
@@ -114,12 +116,17 @@ function psql(args) {
 }
 
 async function run(lesson, taskArg) {
-  const number = getTask(await getLessonConfig(lesson), taskArg);
+  const config = await getLessonConfig(lesson);
+  const number = getTask(config, taskArg);
+  if (config.tasks[number - 1].kind === "server") {
+    throw new Stop(`Задание ${number} — в коде сервера, workspace/server/src. Сохраните файл и выполните: lab check ${lesson} ${number}`);
+  }
   const file = answerFile(lesson, number);
   if (!readAnswer(file)) throw new Stop(`Файл workspace/${lesson}/${number}.sql пока пустой.`);
   await requireOpened(lesson);
   // Файл выполняется целиком или никак (-1): после ошибки в середине база остаётся прежней.
-  return psql(["-1", "-v", "ON_ERROR_STOP=1", "-f", file]);
+  // Исключение — задания, где команды сами управляют транзакцией или в ней не работают.
+  return psql([...(config.tasks[number - 1].ownTransaction ? [] : ["-1"]), "-v", "ON_ERROR_STOP=1", "-f", file]);
 }
 
 async function solution(lesson, taskArg) {
@@ -131,7 +138,8 @@ async function reset() {
   const lesson = await currentLesson();
   if (!lesson) throw new Stop("База ещё не подготовлена. Сначала: lab start 1-1");
   await openCheckpoint(lesson, console.log);
-  console.log(`База снова в начале урока ${lesson}. Ваши файлы не тронуты.`);
+  openServerCode(lesson);
+  console.log(`База снова в начале урока ${lesson}. Ваши файлы с заданиями не тронуты.`);
 }
 
 const [command, first, second] = process.argv.slice(2);
@@ -142,8 +150,9 @@ try {
   else if (command === "run") ok = await run(getLesson(first), second);
   else if (command === "solution") await solution(getLesson(first), second);
   else if (command === "reset") await reset();
+  else if (command === "load") ok = await (await import("./load.mjs")).load(first, second);
   else if (command === "psql") ok = psql(process.argv.slice(3));
-  else if (command === "selftest") ok = await (await import("./selftest.mjs")).selftest();
+  else if (command === "selftest") ok = await (await import("./selftest.mjs")).selftest(first && getLesson(first));
   else {
     if (command && command !== "help") console.log(`Команды «${command}» нет.\n`);
     console.log(HELP);
