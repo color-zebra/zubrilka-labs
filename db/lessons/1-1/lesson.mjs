@@ -43,7 +43,9 @@ export default {
       variants: [
         {
           what: "появится квартира «Большая студия»",
-          sql: "INSERT INTO apartments (id, title, price_per_night) VALUES (1000, 'Большая студия', 1000)",
+          sql: `INSERT INTO apartments
+                  (id, owner_id, city, title, address, rooms, area, price_per_night, pets_allowed, published_on)
+                VALUES (1000, 1, 'Казань', 'Большая студия', 'Садовая, 14', 1, 40, 1000, false, '2026-04-15')`,
         },
       ],
     },

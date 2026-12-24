@@ -26,7 +26,15 @@ export default {
         Опубликованные квартиры, куда нельзя обещать заезд с животным: хозяин отказал или ничего не ответил.
         Номер и название.`,
       right: ["SELECT id, title FROM apartments WHERE pets_allowed IS DISTINCT FROM true AND published_on IS NOT NULL"],
+      variants: [
+        {
+          what: "появится неопубликованная квартира без ответа про животных",
+          sql: `INSERT INTO apartments (id, owner_id, city, title, address, rooms, area, price_per_night)
+                VALUES (1000, 1, 'Казань', 'Новая квартира', 'Садовая, 14', 1, 40, 3000)`,
+        },
+      ],
       wrong: [
+        "SELECT id, title FROM apartments WHERE published_on IS NOT NULL AND pets_allowed = false OR pets_allowed IS NULL",
         "SELECT id, title FROM apartments WHERE pets_allowed = false OR pets_allowed IS NULL AND published_on IS NOT NULL",
         "SELECT id, title FROM apartments WHERE pets_allowed IS NULL AND published_on IS NOT NULL",
       ],

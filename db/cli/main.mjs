@@ -89,7 +89,10 @@ async function check(lesson, taskArg) {
   const numbers = taskArg ? [getTask(config, taskArg)] : config.tasks.map((_, index) => index + 1);
   let solved = 0;
   for (const number of numbers) {
-    const { skipped, problems } = await checkTask(lesson, config, number, answerFile(lesson, number));
+    // Сбой на одном задании не должен прятать результаты остальных.
+    const { skipped, problems } = await checkTask(lesson, config, number, answerFile(lesson, number)).catch((error) => ({
+      problems: [`  Проверка не смогла закончить: ${error.message}`],
+    }));
     if (skipped) console.log(`${number}. Файл workspace/${lesson}/${number}.sql пока пустой.`);
     else if (problems) {
       console.log(`${number}. Пока нет.\n${problems.join("\n")}`);

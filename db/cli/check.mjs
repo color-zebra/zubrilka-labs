@@ -16,11 +16,13 @@ export const lessonFiles = (lesson) => `/lab/lessons/${lesson}/files`;
 
 export const solutionFile = (lesson, task) => `/lab/lessons/${lesson}/solutions/${task}.sql`;
 
-/** Файл ученика без комментариев; пустая заготовка — пустая строка. */
+const withoutComments = (sql) => sql.replace(/\/\*[\s\S]*?\*\//g, "").replace(/--.*$/gm, "");
+
+/** Файл ученика; если в нём одни комментарии — пустая строка. */
 export function readAnswer(file) {
   if (!existsSync(file)) return "";
   const sql = readFileSync(file, "utf8").replace(/^\uFEFF/, "");
-  return sql.replace(/^\s*--.*$/gm, "").trim() ? sql : "";
+  return withoutComments(sql).trim() ? sql : "";
 }
 
 async function rollingBack(client, work) {
@@ -38,23 +40,26 @@ const describeError = (error) => [`  База ответила ошибкой: $
 async function checkOnOtherData(db, task, solution, answer) {
   for (const { what, sql } of task.variants ?? []) {
     await db.query("SAVEPOINT variant");
-    await db.query(sql);
-    const expected = await runQuery(db, solution);
-    const problems = explainDifference(await runQuery(db, answer), expected, task);
+    let expected = null;
+    let problems = null;
+    try {
+      await db.query(sql);
+      expected = await runQuery(db, solution);
+      problems = explainDifference(await runQuery(db, answer), expected, task);
+    } catch (error) {
+      // Не вставились сами данные (у ученика своё правило в таблице) — на этом варианте не проверяем.
+      if (expected) problems = describeError(error);
+    }
     await db.query("ROLLBACK TO variant");
     if (problems) return [`  На нынешних данных ответ сошёлся, но если ${what}, запрос ошибётся.`, ...problems];
   }
   return null;
 }
 
-async function checkQuery(lesson, config, task, number, answerFile) {
+async function checkQuery(lesson, task, number, answerFile) {
   const answer = readAnswer(answerFile);
-  if (!answer) return { skipped: true };
-  if (task.needs && (await checkTask(lesson, config, task.needs, answerFile)).problems) {
-    return { problems: [`  Сначала закончите задание ${task.needs}: этот запрос смотрит на его результат.`] };
-  }
   // Слово в начале команды: END в середине запроса закрывает CASE и транзакции не касается.
-  if (/(^|;)\s*(begin|start|commit|rollback|abort|end)\b/i.test(answer.replace(/--.*$/gm, ""))) {
+  if (/(^|;)\s*(begin|start|commit|rollback|abort|end)\b/i.test(withoutComments(answer))) {
     return { problems: ["  Уберите BEGIN, COMMIT и ROLLBACK: здесь нужен только сам запрос."] };
   }
   return withDb(WORK_DB, (db) =>
@@ -133,7 +138,11 @@ async function checkRules(task) {
 /** { skipped } | { problems: null | string[] } */
 export async function checkTask(lesson, config, number, answerFile) {
   const task = config.tasks[number - 1];
-  if (task.kind === "query") return checkQuery(lesson, config, task, number, answerFile);
+  if (task.kind === "query" && !readAnswer(answerFile)) return { skipped: true };
+  if (task.needs && (await checkTask(lesson, config, task.needs, answerFile)).problems) {
+    return { problems: [`  Сначала закончите задание ${task.needs}: это задание опирается на его результат.`] };
+  }
+  if (task.kind === "query") return checkQuery(lesson, task, number, answerFile);
   const problems = [];
   if (task.compare) problems.push(...((await checkState(task, config.after)).problems ?? []));
   // Правила — после таблиц: пока таблицы нет, пробные вставки только повторят ту же ошибку.

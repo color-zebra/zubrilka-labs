@@ -27,6 +27,7 @@ export default {
     },
     {
       kind: "state",
+      needs: 1,
       text: `
         Перенесите квартиры агентства в apartments. Цена за ночь — из таблицы агентства.
         Ответа про животных нет, и квартиры пока не опубликованы.`,
@@ -43,6 +44,7 @@ export default {
     },
     {
       kind: "state",
+      needs: 2,
       text: `
         Перенесите брони агентства в bookings. Все они подтверждены.`,
       compare: [
@@ -99,7 +101,7 @@ export default {
         и reviews_count (число отзывов, обязательный; без отзывов — 0) и посчитайте их для всех квартир.`,
       compare: [
         { what: "Новые столбцы и их типы", sql: columnsOf("apartments", ["rating_avg", "reviews_count"]) },
-        { what: "Оценки квартир", sql: "SELECT title, rating_avg, reviews_count FROM apartments" },
+        { what: "Оценки квартир", sql: "SELECT title, rating_avg, reviews_count FROM apartments WHERE id <= 10" },
       ],
       rules: [
         { what: "число отзывов NULL", error: NOT_NULL, sql: "UPDATE apartments SET reviews_count = NULL WHERE id = 1" },

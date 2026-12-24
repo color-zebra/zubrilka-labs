@@ -54,7 +54,7 @@ export default {
     {
       kind: "state",
       text: `
-        Добавьте правила в apartments. id — первичный ключ, следующий номер выдаёт база.
+        Добавьте правила в apartments. id — первичный ключ; следующий номер выдаёт база, готовый она тоже принимает.
         owner_id обязателен и указывает на строку в owners.
         title, address, rooms, area и price_per_night обязательны; комнаты, площадь и цена больше нуля.
         Ответ про животных и день публикации могут быть неизвестны.`,
@@ -102,7 +102,7 @@ export default {
         Создайте таблицу bookings: id, apartment_id, guest_id, check_in, check_out (дни), price_per_night, status,
         created_at (момент). Обязательно всё. Квартира и гость должны существовать, цена больше нуля, выезд позже
         заезда. status — текст с проверкой: new, confirmed или cancelled; не указан — new. created_at не указан — текущий момент.
-        Номера выдаёт база, начиная с 21. Затем загрузите готовые брони: \\i 1-3/bookings.sql`,
+        Номера выдаёт база, начиная с 21, готовые тоже принимает. Затем загрузите готовые брони: \\i 1-3/bookings.sql`,
       compare: [
         { what: "Столбцы таблицы bookings и их типы", table: "bookings", sql: columnsOf("bookings") },
         {
