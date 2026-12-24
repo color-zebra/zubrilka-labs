@@ -1,0 +1,21 @@
+import 'reflect-metadata';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { ApartmentsController } from './apartments.ts';
+import { BookingsController } from './bookings.ts';
+import { CitiesController } from './cities.ts';
+import { PoolController } from './database.ts';
+import { LoginController } from './login.ts';
+import { OwnersController } from './owners.ts';
+
+@Module({
+  controllers: [
+    ApartmentsController, BookingsController, CitiesController,
+    LoginController, OwnersController, PoolController,
+  ],
+})
+class AppModule {}
+
+const app = await NestFactory.create(AppModule, { logger: ['error', 'warn'] });
+await app.listen(3000);
+console.log('Сервер «Ключа» готов: http://localhost:54300');

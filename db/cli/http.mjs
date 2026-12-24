@@ -27,16 +27,21 @@ export async function request(method, path, body, timeout = 5000) {
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function isServerUp() {
-  return (await request("GET", "/pool", null, 2000)).status === 200;
+/** Что мешает серверу отвечать; null — всё в порядке. О своей поломке рассказывает он сам: server/watch.mjs. */
+export async function serverTrouble() {
+  const { status, body } = await request("GET", "/pool", null, 2000);
+  if (status === 200) return null;
+  return body?.broken ? `Сервер не работает. ${body.broken}` : NO_SERVER;
 }
 
-/** Ждёт, пока сервер перезапустится с новым кодом и секунду проработает без нового перезапуска. */
+/** Ждёт, пока сервер перезапустится с новым кодом. */
 export async function waitForRestart(since, limit = 40_000) {
-  const until = Date.now() + limit;
-  while (Date.now() < until) {
+  const started = Date.now();
+  while (Date.now() < started + limit) {
     const { status, body } = await request("GET", "/pool", null, 1000);
-    if (status === 200 && body.uptime >= 1.5 && body.uptime * 1000 < Date.now() - since) return true;
+    if (status === 200 && body.uptime * 1000 < Date.now() - since) return true;
+    // Новый код не запустился: ждать больше нечего. Первые секунды это ещё может быть ответ о прошлом коде.
+    if (body?.broken && Date.now() - started > 3000) return false;
     await sleep(250);
   }
   return false;
@@ -54,14 +59,17 @@ export async function isPoolDead() {
 }
 
 /** Сколько запросов в базу и сколько прочитанных страниц стоил один запрос к серверу. */
-export async function countQueries(method, path) {
+export const countQueries = (method, path) => countQueriesOf(() => request(method, path, null, 30_000));
+
+/** То же для любой работы: например, для сорока посетителей разом. */
+export async function countQueriesOf(work) {
   return withDb(WORK_DB, async (db) => {
     const mine = "dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) AND query NOT LIKE '%pg_stat_statements%'";
     // Разница до и после, а не обнуление: счётчики ещё нужны ученику.
     const measure = async () =>
       (await db.query(`SELECT COALESCE(sum(calls), 0) AS calls, COALESCE(sum(shared_blks_hit + shared_blks_read), 0) AS pages FROM pg_stat_statements WHERE ${mine}`)).rows[0];
     const before = await measure();
-    const response = await request(method, path, null, 30_000);
+    const response = await work();
     const after = await measure();
     return { response, queries: after.calls - before.calls, pages: after.pages - before.pages };
   });

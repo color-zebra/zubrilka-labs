@@ -3,6 +3,8 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { ADMIN, dropDatabase, withDb, WORK_DB } from "./db.mjs";
+import { parseCommands } from "./redis.mjs";
+import { missingStores, runClickHouse, stores, withClickHouse, withMongo, withRedis } from "./stores.mjs";
 
 const STEPS = "/lab/steps";
 
@@ -12,10 +14,10 @@ function readCheckpoints() {
     lines
       .filter((line) => line.trim() && !line.startsWith("#"))
       .map((line) => {
-        const [lesson, base, steps, server] = line.split("\t").map((cell) => cell.trim());
+        const [lesson, base, steps, server, stores = "-"] = line.split("\t").map((cell) => cell.trim());
         return [
           lesson,
-          { base: base === "-" ? null : base, steps: steps.split(" ").filter(Boolean), server: server === "-" ? [] : server.split(" ") },
+          { base: base === "-" ? null : base, steps: steps.split(" ").filter(Boolean), server: server === "-" ? [] : server.split(" "), stores: stores === "-" ? [] : stores.split(" ") },
         ];
       }),
   );
@@ -35,12 +37,25 @@ function readSteps(lesson) {
   });
 }
 
+/** Шаги для других баз: *.redis, *.clickhouse.sql и *.mongo.mjs. Данные они берут из уже готовой базы Postgres. */
+async function applyToStore(database, file, sql) {
+  if (file.endsWith(".redis")) {
+    return withRedis(async (client) => {
+      for (const command of parseCommands(sql)) await client.sendCommand(command);
+    });
+  }
+  if (file.endsWith(".clickhouse.sql")) return withClickHouse((client) => runClickHouse(client, sql.replaceAll("{{db}}", database)));
+  const { default: apply } = await import(`${STEPS}/${file}`);
+  return withDb(database, (postgres) => withMongo((mongo) => apply({ postgres, mongo })));
+}
+
 /** Шаг *.admin.sql выполняет администратор, а *.broken.sql обязан сорваться: он оставляет в базе след ошибки. */
 async function applySteps(database, lesson) {
   for (const { file, sql } of readSteps(lesson)) {
     const broken = file.endsWith(".broken.sql");
     try {
-      await withDb(database, (db) => db.query(sql), file.endsWith(".admin.sql") ? ADMIN : undefined);
+      if (/\.(clickhouse\.sql|mongo\.mjs|redis)$/.test(file)) await applyToStore(database, file, sql);
+      else await withDb(database, (db) => db.query(sql), file.endsWith(".admin.sql") ? ADMIN : undefined);
     } catch (error) {
       if (broken) continue;
       throw new Error(`Шаг ${file}: ${error.message}`, { cause: error });
@@ -79,14 +94,26 @@ export async function ensureTemplate(lesson, log = () => {}) {
   return name;
 }
 
+export class MissingStores extends Error {
+  constructor(lesson, missing) {
+    const names = { redis: "Redis", mongo: "MongoDB", clickhouse: "ClickHouse" };
+    super(`Уроку нужны ещё базы, а они не отвечают: ${missing.map((name) => names[name]).join(", ")}. Поднимите их: docker compose --profile ${lesson} up -d --wait`);
+  }
+}
+
 /** Пересоздаёт рабочую базу из шаблона урока и запоминает урок в описании базы. */
-export async function openCheckpoint(lesson, log) {
+export async function openCheckpoint(lesson, log = () => {}) {
+  const point = checkpoints.get(lesson);
+  const missing = await missingStores(point.stores);
+  if (missing.length > 0) throw new MissingStores(lesson, missing);
   const template = await ensureTemplate(lesson, log);
   await dropDatabase(WORK_DB);
+  for (const name of point.stores) await stores[name].clear();
+  if (point.stores.includes("clickhouse")) log("Переношу данные в ClickHouse: четверть минуты…");
   await withDb("postgres", async (admin) => {
     // Файлы копируются целиком: для большого набора это быстрее и не раздувает журнал.
     await admin.query(`CREATE DATABASE ${WORK_DB} TEMPLATE ${template} STRATEGY FILE_COPY`);
-    if (checkpoints.get(lesson).base) {
+    if (point.base) {
       await applySteps(WORK_DB, lesson);
       await withDb(WORK_DB, (db) => db.query("SELECT pg_stat_statements_reset()"));
     }

@@ -46,6 +46,9 @@ services:
       PGPASSWORD: student
       PGDATABASE: klyuch
       SERVER_URL: http://server:3000
+      REDIS_URL: redis://redis:6379
+      MONGO_URL: mongodb://mongo:27017
+      CLICKHOUSE_URL: http://student:student@clickhouse:8123
     volumes:
       - .:/lab:ro
       - ./workspace:/lab/workspace
@@ -54,9 +57,59 @@ services:
       postgres:
         condition: service_healthy
 
-  # Сервер «Ключа» для второго практикума: код — в workspace/server/src, после сохранения перезапускается сам.
+  # Базы третьего практикума. Профиль — номер урока: docker compose --profile 3-1 up -d поднимет только то, что ему нужно.
+  # Данные в них не бережём: их заново создаёт lab start.
+  redis:
+    profiles: ["3-1", "3-5", selftest]
+    image: redis:8.12.2@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71
+    # Памяти немного нарочно: переполнится — Redis вытеснит то, чем давно не пользовались.
+    command: redis-server --save "" --maxmemory 64mb --maxmemory-policy allkeys-lru
+    mem_limit: 128m
+    ports:
+      - "127.0.0.1:54379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  mongo:
+    profiles: ["3-2", selftest]
+    image: mongo:8.0.40@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c
+    command: --wiredTigerCacheSizeGB 0.25 --quiet
+    mem_limit: 768m
+    ports:
+      - "127.0.0.1:54317:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ ping: 1 }).ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  clickhouse:
+    profiles: ["3-3", "3-5", selftest]
+    image: clickhouse/clickhouse-server:26.8@sha256:c6b206e985659854706fa3b3f2d2c65811f0992401e759b409c569f2ac01715a
+    environment:
+      CLICKHOUSE_USER: student
+      CLICKHOUSE_PASSWORD: student
+      CLICKHOUSE_DB: klyuch
+    volumes:
+      - ./clickhouse/small.xml:/etc/clickhouse-server/config.d/small.xml:ro
+      - ./clickhouse/student.xml:/etc/clickhouse-server/users.d/student.xml:ro
+    mem_limit: 1g
+    ulimits:
+      nofile: 262144
+    ports:
+      - "127.0.0.1:54323:8123"
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--user", "student", "--password", "student", "--query", "SELECT 1"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
+  # Сервер «Ключа» для второго и третьего практикумов: код — в workspace/server/src, после сохранения перезапускается сам.
   server: &server
-    profiles: [server]
+    profiles: [server, "3-1", "3-4", "3-5"]
     build: ./server
     init: true
     environment: &server-environment
@@ -64,8 +117,13 @@ services:
       PGUSER: student
       PGPASSWORD: student
       PGDATABASE: klyuch
+      REDIS_URL: redis://redis:6379/0
+      CLICKHOUSE_URL: http://student:student@clickhouse:8123/klyuch
     volumes:
       - ./workspace:/workspace:ro
+    # Имена соседей знает сам Docker, а в интернет сервер не ходит. Без этой строки имя остановленной базы ищется
+    # снаружи по нескольку секунд, и каждый запрос к ней ждёт.
+    dns: 127.0.0.1
     ports:
       - "127.0.0.1:54300:3000"
     depends_on:
@@ -79,6 +137,8 @@ services:
     environment:
       <<: *server-environment
       PGDATABASE: klyuch_selftest
+      REDIS_URL: redis://redis:6379/1
+      CLICKHOUSE_URL: http://student:student@clickhouse:8123/klyuch_selftest
     volumes:
       - selftest:/workspace:ro
     ports: []

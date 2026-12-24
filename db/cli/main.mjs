@@ -2,7 +2,11 @@
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { checkpoints, currentLesson, lessons, openCheckpoint } from "./checkpoints.mjs";
-import { checkTask, FILES, lessonFiles, loadLesson, readAnswer, solutionFile } from "./check.mjs";
+import { checkTask, FILES, languageOf, lessonFiles, loadLesson, looksAtBase, readAnswer, solutionFile } from "./check.mjs";
+import { runClickHouseFile } from "./clickhouse.mjs";
+import { runLoader } from "./loader.mjs";
+import { runMongo } from "./mongo.mjs";
+import { runRedis } from "./redis.mjs";
 import { giveToOwner, putServerCode } from "./server.mjs";
 
 const WORKSPACE = FILES;
@@ -38,7 +42,8 @@ async function getLessonConfig(lesson) {
   return config;
 }
 
-const answerFile = (lesson, number) => `${WORKSPACE}/${lesson}/${number}.sql`;
+const answerName = (config, number) => `${number}.${languageOf(config.tasks[number - 1]).type}`;
+const answerFile = (lesson, config, number) => `${WORKSPACE}/${lesson}/${answerName(config, number)}`;
 
 function writeBlanks(lesson, config) {
   if (!config.tasks.length) return;
@@ -48,10 +53,11 @@ function writeBlanks(lesson, config) {
     giveToOwner(dir, WORKSPACE);
   }
   for (const [index, task] of config.tasks.entries()) {
-    const file = answerFile(lesson, index + 1);
+    const file = answerFile(lesson, config, index + 1);
     if (task.kind === "server" || existsSync(file)) continue;
-    const text = task.text.trim().split("\n").map((line) => `-- ${line.trim()}`.trimEnd()).join("\n");
-    writeFileSync(file, `-- Урок ${lesson}, задание ${index + 1}\n${text}\n\n`);
+    const { comment } = languageOf(task);
+    const text = task.text.trim().split("\n").map((line) => `${comment} ${line.trim()}`.trimEnd()).join("\n");
+    writeFileSync(file, `${comment} Урок ${lesson}, задание ${index + 1}\n${text}\n\n${task.blank ?? ""}`);
     giveToOwner(file, WORKSPACE);
   }
   if (!existsSync(lessonFiles(lesson))) return;
@@ -92,13 +98,13 @@ async function check(lesson, taskArg) {
   let solved = 0;
   for (const number of numbers) {
     // Сбой на одном задании не должен прятать результаты остальных.
-    const { skipped, problems } = await checkTask(lesson, config, number, answerFile(lesson, number)).catch((error) => ({
+    const { skipped, problems } = await checkTask(lesson, config, number, answerFile(lesson, config, number)).catch((error) => ({
       problems: [`  Проверка не смогла закончить: ${error.message}`],
     }));
-    if (skipped) console.log(`${number}. Файл workspace/${lesson}/${number}.sql пока пустой.`);
+    if (skipped) console.log(`${number}. Файл workspace/${lesson}/${answerName(config, number)} пока пустой.`);
     else if (problems) {
       console.log(`${number}. Пока нет.\n${problems.join("\n")}`);
-      if (config.tasks[number - 1].kind === "state") {
+      if (looksAtBase(config.tasks[number - 1])) {
         console.log(`  Проверка смотрит на базу. Если файл написан, но ещё не выполнен: lab run ${lesson} ${number}`);
       }
     }
@@ -118,15 +124,21 @@ function psql(args) {
 async function run(lesson, taskArg) {
   const config = await getLessonConfig(lesson);
   const number = getTask(config, taskArg);
-  if (config.tasks[number - 1].kind === "server") {
+  const task = config.tasks[number - 1];
+  if (task.kind === "server") {
     throw new Stop(`Задание ${number} — в коде сервера, workspace/server/src. Сохраните файл и выполните: lab check ${lesson} ${number}`);
   }
-  const file = answerFile(lesson, number);
-  if (!readAnswer(file)) throw new Stop(`Файл workspace/${lesson}/${number}.sql пока пустой.`);
+  const file = answerFile(lesson, config, number);
+  const answer = readAnswer(file);
+  if (!answer) throw new Stop(`Файл workspace/${lesson}/${answerName(config, number)} пока пустой.`);
   await requireOpened(lesson);
+  if (task.kind === "redis") return runRedis(answer);
+  if (task.kind === "mongo") return runMongo(answer);
+  if (task.kind === "clickhouse") return runClickHouseFile(answer);
+  if (task.kind === "script") return runLoader(file);
   // Файл выполняется целиком или никак (-1): после ошибки в середине база остаётся прежней.
   // Исключение — задания, где команды сами управляют транзакцией или в ней не работают.
-  return psql([...(config.tasks[number - 1].ownTransaction ? [] : ["-1"]), "-v", "ON_ERROR_STOP=1", "-f", file]);
+  return psql([...(task.ownTransaction ? [] : ["-1"]), "-v", "ON_ERROR_STOP=1", "-f", file]);
 }
 
 async function solution(lesson, taskArg) {
@@ -152,7 +164,7 @@ try {
   else if (command === "reset") await reset();
   else if (command === "load") ok = await (await import("./load.mjs")).load(first, second);
   else if (command === "psql") ok = psql(process.argv.slice(3));
-  else if (command === "selftest") ok = await (await import("./selftest.mjs")).selftest(first && getLesson(first));
+  else if (command === "selftest") ok = await (await import("./selftest.mjs")).selftest(first && getLesson(first), second && Number(second));
   else {
     if (command && command !== "help") console.log(`Команды «${command}» нет.\n`);
     console.log(HELP);

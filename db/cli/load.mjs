@@ -1,7 +1,9 @@
 // Нагрузка: lab load <сценарий> [секунды]. Сервер нагружает autocannon, базу без сервера — обычные соединения pg.
 import autocannon from "autocannon";
 import { connect } from "./db.mjs";
-import { freeDates, isServerUp, NO_SERVER, raceForBooking, request, SERVER, sleep } from "./http.mjs";
+import { queryClickHouse } from "./clickhouse.mjs";
+import { withClickHouse } from "./stores.mjs";
+import { freeDates, raceForBooking, request, SERVER, serverTrouble, sleep } from "./http.mjs";
 
 const NEIGHBOUR = "/apartments/20/bookings";
 
@@ -105,6 +107,39 @@ async function pressIncident() {
   await Promise.all(["отмена брони 8", "она же, второе нажатие"].map((what) => visit(what, "POST", "/bookings/8/cancel")));
 }
 
+/** Урок 3-5: тридцать броней подряд, каждую пятую гость тут же отменяет. */
+async function pressBookings() {
+  let booked = 0;
+  let cancelled = 0;
+  for (let n = 1; n <= 30; n += 1) {
+    const apartmentId = 100 + n;
+    const { status, body } = await request("POST", "/bookings", { apartmentId, guestId: n, ...(await freeDates(apartmentId)) }, 10_000);
+    if (status !== 201) continue;
+    booked += 1;
+    if (n % 5 === 0 && (await request("POST", `/bookings/${body.id}/cancel`, null, 10_000)).status === 201) cancelled += 1;
+  }
+  console.log(`Гости забронировали: ${booked}, отменили: ${cancelled}.`);
+}
+
+/** Последние тридцать броней: сколько из них и из отмен знает аналитика. Настоящие брони истории сделаны в 2029 году, новые — сегодня. */
+async function compareBookings() {
+  const db = await connect();
+  const { rows } = await db.query("SELECT id, status FROM bookings WHERE id > (SELECT max(id) FROM bookings WHERE created_at > '2029-01-01') ORDER BY id DESC LIMIT 30");
+  await db.end();
+  if (rows.length === 0) return console.log("Новых броней ещё нет. Сначала: lab load брони");
+  const count = (kind) => `uniqExactIf(booking_id, kind = '${kind}')`;
+  let known;
+  try {
+    known = await withClickHouse((client) => queryClickHouse(client, `SELECT ${count("booking")}, ${count("cancel")} FROM booking_log WHERE booking_id IN (${rows.map(({ id }) => id).join(", ")})`));
+  } catch {
+    return console.log("ClickHouse не отвечает. Поднимите его: docker compose start clickhouse");
+  }
+  console.log(`Последние ${rows.length} новых броней:`);
+  console.log(`            Postgres | ClickHouse`);
+  console.log(`  брони     ${String(rows.length).padStart(8)} | ${known.rows[0][0].padStart(10)}`);
+  console.log(`  отмены    ${String(rows.filter(({ status }) => status === "cancelled").length).padStart(8)} | ${known.rows[0][1].padStart(10)}`);
+}
+
 const WORK = [
   // Частый и быстрый, средний и средний, редкий и тяжёлый: больше всех времени забирает не самый медленный.
   { every: 1, sql: "SELECT id, title, price_per_night FROM apartments WHERE id = $1", values: (n) => [1 + ((n * 7919) % 30000)] },
@@ -144,6 +179,8 @@ const SCENARIOS = {
   гонка: ["двадцать гостей разом бронируют одни даты", pressRace],
   гости: ["обычный день сайта, посекундно (по умолчанию минута)", (seconds) => pressTraffic(seconds), 60],
   обход: ["по разу открыть главные адреса сайта и показать время", pressIncident],
+  брони: ["тридцать броней подряд, каждую пятую отменяют", pressBookings],
+  сверка: ["последние брони: сколько их в Postgres и сколько в ClickHouse", compareBookings],
   запросы: ["обычные запросы сайта прямо в базу, без сервера", (seconds) => pressQueries(seconds)],
 };
 
@@ -161,8 +198,9 @@ export async function load(name, secondsArg) {
     console.log("Длительность — целое число секунд, например: lab load кабинет 10");
     return false;
   }
-  if (name !== "запросы" && !(await isServerUp())) {
-    console.log(NO_SERVER);
+  const trouble = name === "запросы" ? null : await serverTrouble();
+  if (trouble) {
+    console.log(trouble);
     return false;
   }
   // В контейнере Node — первый процесс, и без обработчика Ctrl+C он не замечает.

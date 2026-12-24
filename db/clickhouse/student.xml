@@ -1,0 +1,9 @@
+<!-- ClickHouse запоминает, где условие прошлого запроса ничего не нашло, и во второй раз эти строки пропускает. В жизни это
+     удобно, а здесь мешает: один и тот же запрос показывал бы разное число прочитанных строк. -->
+<clickhouse>
+    <profiles>
+        <default>
+            <use_query_condition_cache>0</use_query_condition_cache>
+        </default>
+    </profiles>
+</clickhouse>

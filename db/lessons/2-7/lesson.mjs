@@ -53,6 +53,8 @@ export default {
         const mine = response.body.map(({ id, lastReview }) => [id, lastReview?.rating, lastReview?.body]);
         const i = expected.findIndex((row, index) => row.some((value, j) => value !== (mine[index]?.[j] == null ? null : String(mine[index][j]))));
         if (i >= 0) return [`У квартиры ${expected[i][0]} последний отзыв не тот, что был: оценка ${expected[i][1]}.`];
+        const extra = response.body.flatMap(({ lastReview }) => Object.keys(lastReview ?? {})).find((name) => !["rating", "body"].includes(name));
+        if (extra) return [`В последнем отзыве появилось лишнее поле ${extra}. Ответ кабинета должен остаться прежним.`];
         if (!response.body.some(({ bookings }) => bookings?.length > 0)) return ["Из кабинета пропали брони."];
         return queries > 5 ? ["Кабинет всё ещё медленный."] : [];
       },

@@ -5,12 +5,14 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkpoints, ensureTemplate, lessons, openCheckpoint } from "./checkpoints.mjs";
-import { checkTask, FILES, lessonFiles, loadLesson, solutionFile } from "./check.mjs";
+import { checkTask, FILES, languageOf, lessonFiles, loadLesson, looksAtBase, solutionFile } from "./check.mjs";
+import { runClickHouseFile } from "./clickhouse.mjs";
 import { dropDatabase, withDb, WORK_DB } from "./db.mjs";
 import {
   countQueries, forgottenTransactions, leaksEmails, raceForBooking, survivesFailedCancels, waitForRestart,
 } from "./http.mjs";
 import { load } from "./load.mjs";
+import { runMongo } from "./mongo.mjs";
 import { putServerCode, putSolution } from "./server.mjs";
 
 /** Что обязано быть сломано и что исправлено в коде сервера каждой точки. */
@@ -19,6 +21,7 @@ const SERVER_STATE = {
   "2-5": { emails: false, cabinet: 2, survives: true, accepted: "many", forgotten: false },
   "2-6": { emails: false, cabinet: 2, survives: true, accepted: "one", forgotten: false },
   "2-7": { emails: false, cabinet: 52, survives: true, accepted: "one", forgotten: true },
+  "3-1": { emails: false, cabinet: 3, survives: true, accepted: "one", forgotten: false },
 };
 
 async function testServer(lesson, report) {
@@ -60,19 +63,45 @@ function runInPsql(sql, { ownTransaction = false } = {}) {
   return status === 0 ? null : [stderr];
 }
 
+/** Эталоны прошлых заданий уже выполнены и проверены: второй раз их не гоняем. */
+const TRUST = { trustNeeds: true };
+
+/** Заведомо неверный ответ на языке задания. */
+const WRONG = { sql: "SELECT 'неверно' AS answer;\n", redis: "PING\n", js: "db.nothing.find({})\n", mjs: "export async function load() {}\n" };
+
+function writeAnswer(task, name, text) {
+  const file = join(FILES, `${name}.${languageOf(task).type}`);
+  writeFileSync(file, text);
+  return file;
+}
+
+/** Выполнить эталон, который меняет базу; строки с объяснением — если не вышло. */
+async function applySolution(task, text) {
+  if (task.kind === "state") return runInPsql(text, task);
+  // Вывод команд здесь только мешает читать отчёт.
+  const { log } = console;
+  const lines = [];
+  console.log = (line) => lines.push(line);
+  try {
+    const ok = await (task.kind === "mongo" ? runMongo(text) : runClickHouseFile(text));
+    return ok ? null : lines;
+  } finally {
+    console.log = log;
+  }
+}
+
 async function runOnServer({ file }, method) {
   const now = Date.now();
   putSolution("/selftest", file, method);
   return waitForRestart(now);
 }
 
-/** Без аргумента — все уроки, с аргументом — только один: пока его пишешь, остальные ждать незачем. */
-export async function selftest(only) {
+/** Без аргумента — все уроки, с аргументом — один урок или одно его задание: пока его пишешь, остальные ждать незачем. */
+export async function selftest(only, onlyTask) {
+  const started = Date.now();
   const dir = FILES;
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
-  const wrong = join(dir, "wrong.sql");
-  writeFileSync(wrong, "SELECT 'неверно' AS answer;\n");
   let failures = 0;
   const report = (ok, name, problems) => {
     if (!ok) failures += 1;
@@ -87,7 +116,7 @@ export async function selftest(only) {
   report(serverUp, "сервер для самопроверки отвечает (docker compose --profile selftest up -d)");
   for (const lesson of only ? [only] : lessons) {
     await openCheckpoint(lesson);
-    if (lesson in SERVER_STATE) {
+    if (lesson in SERVER_STATE && !onlyTask) {
       if (serverUp) await testServer(lesson, report);
       await openCheckpoint(lesson);
     }
@@ -109,7 +138,15 @@ export async function selftest(only) {
         report(false, `${name}: нет эталона`);
         continue;
       }
-      const before = await checkTask(lesson, config, number, wrong);
+      if (index + 1 < onlyTask) {
+        // Прошлые задания только выполняем: без них не решить нужное.
+        if (looksAtBase(task)) await applySolution(task, readFileSync(solution, "utf8"));
+        if (task.kind === "server") await runOnServer(task, readFileSync(solution, "utf8"));
+        continue;
+      }
+      if (index + 1 > onlyTask) break;
+      const wrong = writeAnswer(task, "wrong", WRONG[languageOf(task).type]);
+      const before = await checkTask(lesson, config, number, wrong, TRUST);
       report(Boolean(before.problems), `${name}: неверный ответ отклонён`);
       // То, что ученик делает до задания сам: готовит индекс, даёт нагрузку, ломает данные.
       const { sql: preparation, load: scenario } = task.prepare ?? {};
@@ -117,19 +154,18 @@ export async function selftest(only) {
       if (spoiled) report(false, `${name}: подготовка не выполнилась`, spoiled);
       if (scenario) await load(scenario, 3);
       const text = readFileSync(solution, "utf8");
-      if (task.kind === "state") {
-        const failed = runInPsql(text, task);
+      if (looksAtBase(task)) {
+        const failed = await applySolution(task, text);
         if (failed) report(false, `${name}: эталон не выполнился`, failed);
       }
       if (task.kind === "server") report(await runOnServer(task, text), `${name}: сервер перезапустился с эталоном`);
-      const after = await checkTask(lesson, config, number, solution);
+      const after = await checkTask(lesson, config, number, solution, TRUST);
       report(!after.skipped && !after.problems, `${name}: эталон принят`, after.problems);
       for (const [verdict, answers] of [["right", task.right], ["wrong", task.wrong]]) {
         for (const [i, sql] of (answers ?? []).entries()) {
-          const file = join(dir, "attempt.sql");
-          writeFileSync(file, sql);
+          const file = writeAnswer(task, "attempt", sql);
           if (task.kind === "server") await runOnServer(task, sql);
-          const { problems } = await checkTask(lesson, config, number, file);
+          const { problems } = await checkTask(lesson, config, number, file, TRUST);
           const ok = verdict === "right" ? !problems : Boolean(problems);
           report(ok, `${name}: ${verdict === "right" ? "другое верное решение принято" : "похожее неверное отклонено"} (${i + 1})`, problems);
         }
@@ -137,21 +173,22 @@ export async function selftest(only) {
       if (task.kind === "server" && (task.right || task.wrong)) await runOnServer(task, text);
       // Состояние базы, похожее на верное: портим, ждём отказа, возвращаем.
       for (const [i, { sql, undo }] of (task.spoiled ?? []).entries()) {
-        await withDb(WORK_DB, (db) => db.query(sql));
-        const { problems } = await checkTask(lesson, config, number, solution);
+        const spoil = (text) => (task.kind === "clickhouse" ? applySolution(task, text) : withDb(WORK_DB, (db) => db.query(text)));
+        await spoil(sql);
+        const { problems } = await checkTask(lesson, config, number, solution, TRUST);
         report(Boolean(problems), `${name}: похожее неверное состояние отклонено (${i + 1})`);
-        await withDb(WORK_DB, (db) => db.query(undo));
+        await spoil(undo);
       }
     }
     for (const [index, task] of config.tasks.entries()) {
-      if (task.kind === "query") continue;
-      const { problems } = await checkTask(lesson, config, index + 1, wrong);
+      if (onlyTask || (task.kind !== "server" && !looksAtBase(task))) continue;
+      const { problems } = await checkTask(lesson, config, index + 1, join(dir, "wrong.sql"), TRUST);
       report(!problems, `${lesson}, задание ${index + 1}: держится до конца урока`, problems);
     }
   }
   await dropDatabase(WORK_DB);
   // Её создаёт урок 2-6: там разворачивают копию.
   await dropDatabase(`${WORK_DB}_copy`);
-  console.log(failures ? `\nПровалено: ${failures}` : "\nВсё в порядке.");
+  console.log(failures ? `\nПровалено: ${failures}` : `\nВсё в порядке. Минут: ${((Date.now() - started) / 60_000).toFixed(1)}.`);
   return failures === 0;
 }

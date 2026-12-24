@@ -43,7 +43,10 @@ async apartments(
     (booking) => booking.apartment_id,
   );
   const lastReview = new Map(
-    reviews.map((r) => [r.apartment_id, r]),
+    reviews.map(({ apartment_id, ...review }) => [
+      apartment_id,
+      review,
+    ]),
   );
   for (const apartment of apartments) {
     apartment.bookings =

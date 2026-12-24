@@ -67,23 +67,59 @@ docker compose --profile server up -d
 перезапустился. Ошибки видны в журнале: `docker compose logs -f server`. Команды `start` и `reset` возвращают коду вид начала урока,
 а ваш вариант сначала копируют в `workspace/server-<дата и время>`.
 
+## Третий практикум: другие базы рядом с Postgres
+
+Это курс «Практикум: кэш, аналитика и поиск», уроки `3-1` … `3-5`. Рядом с Postgres появляются Redis, MongoDB и ClickHouse, но не все сразу:
+каждому уроку поднимаете только его базы. Профиль называется так же, как урок:
+
+```
+git pull
+docker compose build lab server
+docker compose --profile 3-1 up -d --wait
+docker compose run --rm lab start 3-1
+```
+
+Пересобрать надо оба образа: в `lab` и в `server` появились библиотеки для новых баз.
+
+| Урок | Что ещё поднимется | Память |
+|---|---|---|
+| `3-1` | Redis и сервер «Ключа» | до 0,5 ГБ |
+| `3-2` | MongoDB | до 0,8 ГБ |
+| `3-3` | ClickHouse | до 1 ГБ |
+| `3-4` | сервер «Ключа» | до 0,5 ГБ |
+| `3-5` | Redis, ClickHouse и сервер «Ключа» | до 1,5 ГБ |
+
+Самому Postgres нужен ещё примерно гигабайт. Закончили урок — остановите его базы: `docker compose --profile 3-3 stop clickhouse`. Данные в них
+беречь не нужно: `start` каждый раз создаёт их заново.
+
+Файлы заданий теперь разные: `1.redis` — команды Redis, `1.js` — команда MongoDB, `4.mjs` — программа на Node, `1.sql` — Postgres или
+ClickHouse, что именно — сказано в уроке. Команды `run`, `check` и `solution` для всех одни.
+
+Консоли этих баз уже лежат в их контейнерах:
+
+- Redis — `docker compose exec redis redis-cli`;
+- MongoDB — `docker compose exec mongo mongosh klyuch`;
+- ClickHouse — `docker compose exec clickhouse clickhouse-client -u student --password student -d klyuch`.
+
 ## Закончить
 
-- `docker compose --profile server stop` — остановить, данные останутся;
-- `docker compose --profile server --profile selftest down -v` — удалить базу. Файлы в `workspace` останутся.
+- `docker compose --profile "*" stop` — остановить всё, данные Postgres останутся;
+- `docker compose --profile "*" down -v` — удалить базу. Файлы в `workspace` останутся.
 
 ## Если не запускается
 
 - **`Cannot connect to the Docker daemon`.** Docker не запущен. На Windows и Mac откройте Docker Desktop и дождитесь загрузки.
 - **`the input device is not a TTY`.** Так отвечает консоль `lab psql` в некоторых окнах Git Bash. Откройте PowerShell.
-- **Порт занят.** База слушает 54320, веб-интерфейс — 54380, сервер — 54300. Поменяйте первое число в `ports` в `compose.yaml`.
-- **Обновили репозиторий.** Выполните `docker compose build lab` и `docker compose up -d`.
+- **Порт занят.** База слушает 54320, веб-интерфейс — 54380, сервер — 54300, Redis — 54379, MongoDB — 54317,
+  ClickHouse — 54323. Поменяйте первое число в `ports` в `compose.yaml`.
+- **«Уроку нужны ещё базы, а они не отвечают».** Поднимите базы урока командой из самого сообщения.
+- **Обновили репозиторий.** Выполните `docker compose build lab server` и `docker compose up -d`.
 
 ## Для авторов
 
 - `docker compose run --rm lab selftest` — все эталоны проходят свои проверки, неверный ответ не проходит. Один урок —
-  `selftest 2-5`. Работает
-  на отдельной базе `klyuch_selftest`; база и файлы ученика остаются как были. Серверу для неё нужен свой контейнер:
-  `docker compose --profile selftest up -d`.
-- Точки и их состав — `checkpoints.tsv`. Шаг `*.admin.sql` выполняет администратор базы, шаг `*.broken.sql` обязан сорваться.
-- `node ../tools/compare-solutions.mjs <курс.yaml> 2` — решения в уроках практикума 2 совпадают с эталонами.
+  `selftest 2-5`, одно задание — `selftest 2-5 3`. Весь прогон — около десяти минут. Работает на отдельной базе `klyuch_selftest`; база и файлы ученика остаются как были. Ей нужны свой сервер и
+  все базы третьего практикума: `docker compose --profile selftest up -d --wait`.
+- Точки и их состав — `checkpoints.tsv`. Шаг `*.admin.sql` выполняет администратор базы, шаг `*.broken.sql` обязан сорваться,
+  шаги `*.clickhouse.sql` и `*.mongo.mjs` идут в другие базы. Какие базы нужны точке, говорит последний столбец.
+- `node ../tools/compare-solutions.mjs <курс.yaml> 2` — решения в уроках практикума 2 совпадают с эталонами. То же для практикумов 1 и 3.

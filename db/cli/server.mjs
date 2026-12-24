@@ -54,13 +54,46 @@ export function putServerCode(workspace, layers) {
   return { changed: true, saved };
 }
 
-/** Подставляет метод из эталона вместо одноимённого в коде сервера, а нового метода — в конец класса. Нужно самопроверке. */
-export function putSolution(workspace, file, solution) {
-  const path = `${workspace}/server/src/${file}`;
-  const code = readFileSync(path, "utf8");
-  const [, name] = /^async (\w+)\(/m.exec(solution);
-  const method = `${solution.trimEnd().split("\n").map((line) => line && `  ${line}`).join("\n")}\n`;
+/** Последняя строка объявления, которое начинается в строке from: без отступа и с концом «;» или «}». */
+function endOf(lines, from) {
+  let i = from;
+  while (i < lines.length && !/^(?!\s).*[;}]$/.test(lines[i])) i += 1;
+  return i;
+}
+
+/** Объявление верхнего уровня (const, function): заменяет одноимённое или встаёт перед контроллером. */
+function putDeclaration(code, name, text) {
+  const lines = code.trimEnd().split("\n");
+  const old = lines.findIndex((line) => new RegExp(`^(export )?(async )?(const|let|function) ${name}\\b`).test(line));
+  if (old >= 0) lines.splice(old, endOf(lines, old) - old + 1, text);
+  else {
+    const controller = lines.findIndex((line) => line.startsWith("@Controller"));
+    if (controller >= 0) lines.splice(controller, 0, text, "");
+    else lines.push("", text);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/** Метод контроллера: заменяет одноимённый или встаёт в конец класса. */
+function putMethod(code, name, text) {
+  const method = `${text.split("\n").map((line) => line && `  ${line}`).join("\n")}\n`;
   const old = new RegExp(`(?: {2}@\\w+\\([^\\n]*\\)\\n)+ {2}async ${name}\\([\\s\\S]*?\\n {2}\\}\\n`);
   const end = code.lastIndexOf("}");
-  writeFileSync(path, old.test(code) ? code.replace(old, () => method) : `${code.slice(0, end)}\n${method}${code.slice(end)}`);
+  return old.test(code) ? code.replace(old, () => method) : `${code.slice(0, end)}\n${method}${code.slice(end)}`;
+}
+
+/**
+ * Подставляет эталон в код сервера. В эталоне может быть несколько частей через пустую строку: методы контроллера и
+ * объявления верхнего уровня. Строка «// bookings.ts» говорит, что дальше — другой файл. Нужно самопроверке.
+ */
+export function putSolution(workspace, file, solution) {
+  let path = `${workspace}/server/src/${file}`;
+  for (const part of solution.trim().split(/\n\n(?=\S)/)) {
+    const [, other, text] = /^(?:\/\/ (\w+\.ts)\n)?([\s\S]*)$/.exec(part);
+    if (other) path = `${workspace}/server/src/${other}`;
+    const code = readFileSync(path, "utf8");
+    const declaration = /^(?:export )?(?:async )?(?:const|let|function) (\w+)/m.exec(text);
+    const method = /^async (\w+)\(/m.exec(text);
+    writeFileSync(path, declaration ? putDeclaration(code, declaration[1], text) : putMethod(code, method[1], text));
+  }
 }

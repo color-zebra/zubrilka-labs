@@ -14,7 +14,10 @@ const lessonsDir = join(dirname(fileURLToPath(import.meta.url)), "..", topic, "l
 const course = readFileSync(courseFile, "utf8").replaceAll("\r\n", "\n").split("\nquestions:")[0];
 const lessons = course.split(/^ {2}- id: /m).slice(1);
 
-/** Первый блок кода в каждом спойлере «Решение», по порядку заданий. */
+/** Как подписан код в уроке, если эталон лежит в файле с таким расширением. */
+const LANGUAGES = { sql: "sql", ts: "ts", js: "js", mjs: "js", redis: "text" };
+
+/** Текст каждого спойлера «Решение», по порядку заданий. */
 function readSolutions(lesson) {
   return lesson
     .split(/^ *> \[!spoiler\] Решение *$/m)
@@ -26,7 +29,7 @@ function readSolutions(lesson) {
         if (!quoted) break;
         lines.push(quoted[2]);
       }
-      return /```(?:sql|ts)\n([\s\S]*?)\n```/.exec(lines.join("\n"))?.[1] ?? "";
+      return lines.join("\n");
     });
 }
 
@@ -40,9 +43,11 @@ for (const [index, lesson] of lessons.entries()) {
     failures += 1;
     console.log(`${name}: решений в уроке ${inLesson.length}, в лаборатории ${inLab}`);
   }
-  for (const [i, sql] of inLesson.entries()) {
-    const file = ["sql", "ts"].map((type) => join(dir, `${i + 1}.${type}`)).find(existsSync);
-    if (file && readFileSync(file, "utf8").trim() === sql.trim()) continue;
+  for (const [i, text] of inLesson.entries()) {
+    const type = Object.keys(LANGUAGES).find((type) => existsSync(join(dir, `${i + 1}.${type}`)));
+    // Первый блок нужного языка: перед ним может стоять вывод базы.
+    const code = new RegExp("```" + LANGUAGES[type] + "\\n([\\s\\S]*?)\\n```").exec(text)?.[1];
+    if (type && readFileSync(join(dir, `${i + 1}.${type}`), "utf8").trim() === code?.trim()) continue;
     failures += 1;
     console.log(`${name}, задание ${i + 1}: решение в уроке и эталон различаются`);
   }

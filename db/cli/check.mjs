@@ -4,13 +4,19 @@
 // - state: что стало с базой. compare — сравнить таблицы с точкой следующего урока, rules — вставить хорошие и плохие
 //   строки, facts — запросы, которые возвращают текст замечания, plans — чужие запросы и предел страниц,
 //   leftovers — как facts, но после plans;
-// - server: как отвечает сервер «Ключа», запросы пишет сама проверка (probe — функция).
+// - server: как отвечает сервер «Ключа», запросы пишет сама проверка (probe — функция);
+// - redis, mongo, clickhouse, script: то же самое для других баз, подробности — в redis.mjs, mongo.mjs, clickhouse.mjs и loader.mjs.
 // После query и state база остаётся прежней.
-import { existsSync, readFileSync } from "node:fs";
-import { ensureTemplate } from "./checkpoints.mjs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { checkpoints, ensureTemplate, MissingStores } from "./checkpoints.mjs";
+import { checkClickHouse } from "./clickhouse.mjs";
 import { explainDifference, plural } from "./compare.mjs";
 import { runQuery, withDb, WORK_DB } from "./db.mjs";
-import { isPoolDead, isServerUp, NO_SERVER, POOL_IS_DEAD, waitForSavedCode } from "./http.mjs";
+import { isPoolDead, POOL_IS_DEAD, serverTrouble, waitForSavedCode } from "./http.mjs";
+import { checkLoader } from "./loader.mjs";
+import { checkMongo } from "./mongo.mjs";
+import { checkRedis } from "./redis.mjs";
+import { missingStores } from "./stores.mjs";
 
 /** Папка с файлами ученика; у самопроверки своя. */
 export const FILES = WORK_DB === "klyuch" ? "/lab/workspace" : "/selftest/files";
@@ -23,19 +29,30 @@ export async function loadLesson(lesson) {
 /** Готовые файлы урока: start кладёт их рядом с заготовками. */
 export const lessonFiles = (lesson) => `/lab/lessons/${lesson}/files`;
 
-/** Эталон: запрос или, если задание про сервер, метод на TypeScript. */
+/** Эталон: 1.sql, а в других заданиях 1.ts, 1.js, 1.mjs или 1.redis. */
 export function solutionFile(lesson, task) {
-  const file = `/lab/lessons/${lesson}/solutions/${task}`;
-  return existsSync(`${file}.ts`) ? `${file}.ts` : `${file}.sql`;
+  const dir = `/lab/lessons/${lesson}/solutions`;
+  const name = readdirSync(dir).find((file) => file.startsWith(`${task}.`));
+  return `${dir}/${name ?? `${task}.sql`}`;
 }
 
-const withoutComments = (sql) => sql.replace(/\/\*[\s\S]*?\*\//g, "").replace(/--.*$/gm, "");
+const LANGUAGES = { redis: { type: "redis", comment: "#" }, mongo: { type: "js", comment: "//" }, script: { type: "mjs", comment: "//" } };
+
+/** На каком языке пишут ответ: расширение файла и знак комментария. */
+export const languageOf = (task) => LANGUAGES[task.kind] ?? { type: "sql", comment: "--" };
+
+/** Файл проверяют не по тексту, а по следу в базе: его надо сначала выполнить. */
+export const looksAtBase = (task) => task.kind === "state" || Boolean(task.state ?? task.facts ?? task.reads);
+
+const withoutComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/--.*$/gm, "");
+const COMMENTS = { sql: /--.*$/gm, redis: /^\s*#.*$/gm, js: /^\s*\/\/.*$/gm, mjs: /^\s*\/\/.*$/gm };
 
 /** Файл ученика; если в нём одни комментарии — пустая строка. */
 export function readAnswer(file) {
   if (!existsSync(file)) return "";
-  const sql = readFileSync(file, "utf8").replace(/^\uFEFF/, "");
-  return withoutComments(sql).trim() ? sql : "";
+  const text = readFileSync(file, "utf8").replace(/^\uFEFF/, "");
+  const type = file.slice(file.lastIndexOf(".") + 1);
+  return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(COMMENTS[type], "").trim() ? text : "";
 }
 
 async function rollingBack(client, work) {
@@ -197,7 +214,11 @@ async function checkFactsAndPlans(task) {
   return withDb(WORK_DB, async (db) => {
     const problems = [];
     for (const sql of task.facts ?? []) {
-      const { rows } = await db.query({ text: sql, rowMode: "array" });
+      // Чего-то нет — и следующий факт об этом же споткнётся ошибкой: хватит первого замечания.
+      const { rows } = await db.query({ text: sql, rowMode: "array" }).catch((error) => {
+        if (problems.length) return { rows: [] };
+        throw error;
+      });
       problems.push(...rows.filter(([problem]) => problem !== null).map(([problem]) => `  ${problem}`));
     }
     if (problems.length) return problems;
@@ -213,16 +234,26 @@ async function checkFactsAndPlans(task) {
 
 /** Сервер отвечает, работает на сохранённом коде и не застрял на прошлой утечке. */
 async function whyServerIsNotReady() {
-  if (!(await isServerUp())) return NO_SERVER;
   await waitForSavedCode();
+  const trouble = await serverTrouble();
+  if (trouble) return trouble;
   return (await isPoolDead()) ? POOL_IS_DEAD : null;
 }
 
+/** Задания о других базах: эталон и ответ — тексты файлов. */
+function checkOtherBase(task, solution, answerFile) {
+  if (task.kind === "script") return checkLoader(answerFile);
+  const check = { redis: checkRedis, mongo: checkMongo, clickhouse: checkClickHouse }[task.kind];
+  return check(task, readFileSync(solution, "utf8"), readAnswer(answerFile));
+}
+
 /** { skipped } | { problems: null | string[] } */
-export async function checkTask(lesson, config, number, answerFile) {
+export async function checkTask(lesson, config, number, answerFile, { trustNeeds = false } = {}) {
   const task = config.tasks[number - 1];
-  if (task.kind === "query" && !readAnswer(answerFile)) return { skipped: true };
-  if (task.needs && (await checkTask(lesson, config, task.needs, answerFile)).problems) {
+  if (task.kind !== "server" && !looksAtBase(task) && !readAnswer(answerFile)) return { skipped: true };
+  const missing = await missingStores(checkpoints.get(lesson).stores);
+  if (missing.length) return { problems: [`  ${new MissingStores(lesson, missing).message}`] };
+  if (task.needs && !trustNeeds && (await checkTask(lesson, config, task.needs, answerFile)).problems) {
     return { problems: [`  Сначала закончите задание ${task.needs}: это задание опирается на его результат.`] };
   }
   if (task.ready) {
@@ -230,6 +261,7 @@ export async function checkTask(lesson, config, number, answerFile) {
     if (rows[0]?.[0]) return { problems: [`  ${rows[0][0]}`] };
   }
   if (task.kind === "query") return checkQuery(lesson, task, number, answerFile);
+  if (["redis", "mongo", "clickhouse", "script"].includes(task.kind)) return { problems: await checkOtherBase(task, solutionFile(lesson, number), answerFile) };
   if (task.kind === "server") {
     const reason = await whyServerIsNotReady();
     const found = reason ? [reason] : await task.probe();
