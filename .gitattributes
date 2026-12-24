@@ -1,0 +1,3 @@
+# Скрипты и SQL исполняются в Linux-контейнерах: переводы строк Windows (CRLF) их ломают.
+* text=auto eol=lf
+*.png binary

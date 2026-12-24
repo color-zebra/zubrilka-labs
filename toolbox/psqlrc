@@ -1,0 +1,6 @@
+\set QUIET 1
+\pset null 'NULL'
+\pset pager off
+\set PROMPT1 '%/=> '
+\set PROMPT2 '%/-> '
+\unset QUIET

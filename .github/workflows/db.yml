@@ -1,0 +1,40 @@
+name: Базы данных
+
+on:
+  push:
+    paths: [db/**, toolbox/**, .github/workflows/db.yml]
+  pull_request:
+    paths: [db/**, toolbox/**, .github/workflows/db.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  selftest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: db
+    steps:
+      - uses: actions/checkout@v4
+      - name: Поднять базу и веб-интерфейс
+        run: docker compose up -d --wait postgres pgweb
+      - name: Эталоны, проверки и контрольные точки
+        run: docker compose run --rm -e LAB_DATABASE=klyuch_selftest lab selftest
+      - name: Путь ученика
+        run: |
+          docker compose run --rm lab start 1-4
+          test -O workspace/1-4/1.sql
+          docker compose run --rm lab solution 1-4 1 > workspace/1-4/1.sql
+          docker compose run --rm lab check 1-4 1
+          docker compose run --rm lab reset
+          curl --fail --silent http://localhost:54380/api/connection
+      - name: Журнал при ошибке
+        if: failure()
+        run: docker compose logs

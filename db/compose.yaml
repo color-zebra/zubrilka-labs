@@ -1,0 +1,55 @@
+name: zubrilka-db
+
+services:
+  postgres:
+    image: postgres:18@sha256:979bccfde35445db618c65107d27d08c6c21339d8dc3ad4c830c6633947be0e4
+    command: postgres -c config_file=/etc/postgresql/postgresql.conf
+    environment:
+      POSTGRES_PASSWORD: postgres
+      # Русский порядок слов из ICU: одинаковый на любой системе.
+      POSTGRES_INITDB_ARGS: --locale-provider=icu --icu-locale=ru
+    ports:
+      - "127.0.0.1:54320:5432"
+    volumes:
+      - data:/var/lib/postgresql
+      - ./postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    shm_size: 256mb
+    healthcheck:
+      # Через сеть, а не через сокет: пока идёт первый запуск, база отвечает только в сокет.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  pgweb:
+    image: sosedoff/pgweb:0.17.0@sha256:a5256d416e2e8b92d69a4459058e3eca33a9f075d8325491644411d0bc3bd70b
+    command: pgweb --bind=0.0.0.0 --listen=8081 --skip-open --no-ssh --no-idle-timeout --open-retry=20
+    environment:
+      PGWEB_DATABASE_URL: postgres://student:student@postgres:5432/klyuch?sslmode=disable
+    ports:
+      - "127.0.0.1:54380:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Не служба, а команда: docker compose run --rm lab start 1-3
+  lab:
+    profiles: [tools]
+    build: ../toolbox
+    entrypoint: ["node", "/lab/cli/main.mjs"]
+    working_dir: /lab/workspace
+    environment:
+      PGHOST: postgres
+      PGUSER: student
+      PGPASSWORD: student
+      PGDATABASE: klyuch
+    volumes:
+      - .:/lab:ro
+      - ./workspace:/lab/workspace
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  data:

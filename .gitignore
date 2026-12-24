@@ -1,0 +1,3 @@
+node_modules/
+db/workspace/*
+!db/workspace/README.md
