@@ -32,6 +32,21 @@ export default {
       text: `
         Двойные брони с именами: название квартиры, гость брони с меньшим номером, гость брони с большим номером.
         Отменённые брони не в счёт.`,
+      wrong: [
+        `SELECT a.title, g1.name, g2.name FROM bookings AS b1
+         JOIN bookings AS b2 ON b2.apartment_id = b1.apartment_id AND b1.id < b2.id
+          AND b1.check_in < b2.check_out AND b2.check_in < b1.check_out
+         JOIN apartments AS a ON a.id = b1.apartment_id
+         JOIN guests AS g1 ON g1.id = b1.guest_id JOIN guests AS g2 ON g2.id = b2.guest_id
+         WHERE b1.status <> 'cancelled'`,
+      ],
+      variants: [
+        {
+          what: "отменённой окажется вторая бронь пары, а не первая",
+          sql: `INSERT INTO bookings (id, apartment_id, guest_id, check_in, check_out, price_per_night, status)
+                VALUES (1000, 1, 8, '2026-06-02', '2026-06-05', 3200, 'cancelled')`,
+        },
+      ],
     },
     {
       kind: "query",

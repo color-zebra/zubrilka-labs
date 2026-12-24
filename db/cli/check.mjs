@@ -34,17 +34,35 @@ async function rollingBack(client, work) {
 
 const describeError = (error) => [`  База ответила ошибкой: ${error.message}`, ...(error.hint ? [`  Подсказка базы: ${error.hint}`] : [])];
 
-async function checkQuery(lesson, task, number, answerFile) {
+/** Запрос мог сойтись случайно: повторяем его на чуть изменённых данных. Всё внутри транзакции с откатом. */
+async function checkOnOtherData(db, task, solution, answer) {
+  for (const { what, sql } of task.variants ?? []) {
+    await db.query("SAVEPOINT variant");
+    await db.query(sql);
+    const expected = await runQuery(db, solution);
+    const problems = explainDifference(await runQuery(db, answer), expected, task);
+    await db.query("ROLLBACK TO variant");
+    if (problems) return [`  На нынешних данных ответ сошёлся, но если ${what}, запрос ошибётся.`, ...problems];
+  }
+  return null;
+}
+
+async function checkQuery(lesson, config, task, number, answerFile) {
   const answer = readAnswer(answerFile);
   if (!answer) return { skipped: true };
-  if (/^\s*(begin|commit|rollback|end)\b/im.test(answer.replace(/--.*$/gm, ""))) {
+  if (task.needs && (await checkTask(lesson, config, task.needs, answerFile)).problems) {
+    return { problems: [`  Сначала закончите задание ${task.needs}: этот запрос смотрит на его результат.`] };
+  }
+  // Слово в начале команды: END в середине запроса закрывает CASE и транзакции не касается.
+  if (/(^|;)\s*(begin|start|commit|rollback|abort|end)\b/i.test(answer.replace(/--.*$/gm, ""))) {
     return { problems: ["  Уберите BEGIN, COMMIT и ROLLBACK: здесь нужен только сам запрос."] };
   }
   return withDb(WORK_DB, (db) =>
     rollingBack(db, async () => {
+      const solution = readFileSync(solutionFile(lesson, number), "utf8");
       let expected;
       try {
-        expected = await runQuery(db, readFileSync(solutionFile(lesson, number), "utf8"));
+        expected = await runQuery(db, solution);
       } catch (error) {
         return { problems: ["  Этому заданию не хватает таблиц из предыдущих заданий урока.", ...describeError(error)] };
       }
@@ -54,15 +72,23 @@ async function checkQuery(lesson, task, number, answerFile) {
       } catch (error) {
         return { problems: describeError(error) };
       }
-      return { problems: explainDifference(mine, expected, task) };
+      const problems = explainDifference(mine, expected, task) ?? (await checkOnOtherData(db, task, solution, answer));
+      return { problems };
     }),
   );
 }
 
+const tableExists = (table) =>
+  withDb(WORK_DB, async (db) => (await db.query("SELECT to_regclass($1) IS NOT NULL AS found", [`public.${table}`])).rows[0].found === "t");
+
 async function checkState(task, after) {
   const reference = await ensureTemplate(after);
   const problems = [];
-  for (const { what, sql } of task.compare) {
+  for (const { what, sql, table } of task.compare) {
+    if (table && !(await tableExists(table))) {
+      problems.push(`  Таблицы ${table} пока нет.`);
+      break;
+    }
     const expected = await withDb(reference, (db) => runQuery(db, sql));
     try {
       const difference = explainDifference(await withDb(WORK_DB, (db) => runQuery(db, sql)), expected);
@@ -93,7 +119,11 @@ async function checkRules(task) {
         if (expected && !code) problems.push(`  База приняла то, что должна отвергнуть: ${what}.`);
         else if (expected && ![expected].flat().includes(code)) {
           problems.push(`  ${what}: база отказала, но по другой причине — ${message}`);
-        } else if (!expected && code) problems.push(`  Не получилось: ${what}. База ответила: ${message}`);
+        } else if (!expected && code) {
+          problems.push(`  Не получилось: ${what}. База ответила: ${message}`);
+          // Пока не проходит хорошая строка, отказы на плохие ничего не доказывают.
+          break;
+        }
       }
       return { problems: problems.length ? problems : null };
     }),
@@ -103,7 +133,7 @@ async function checkRules(task) {
 /** { skipped } | { problems: null | string[] } */
 export async function checkTask(lesson, config, number, answerFile) {
   const task = config.tasks[number - 1];
-  if (task.kind === "query") return checkQuery(lesson, task, number, answerFile);
+  if (task.kind === "query") return checkQuery(lesson, config, task, number, answerFile);
   const problems = [];
   if (task.compare) problems.push(...((await checkState(task, config.after)).problems ?? []));
   // Правила — после таблиц: пока таблицы нет, пробные вставки только повторят ту же ошибку.

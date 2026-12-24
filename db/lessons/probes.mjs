@@ -17,8 +17,8 @@ export const columnsOf = (table, only) => `
 /** База сама выдаёт номер, и он ещё не занят. Последовательность не трогаем: проверка не должна тратить номера. */
 export const nextNumberOf = (table) => `
   SELECT CASE
-    WHEN s.sequencename IS NULL THEN 'база не выдаёт номер сама'
-    WHEN COALESCE(s.last_value + 1, s.start_value) > (SELECT COALESCE(max(id), 0) FROM ${table}) THEN 'номер свободен'
+    WHEN q.name IS NULL THEN 'база не выдаёт номер сама'
+    WHEN s.last_value + s.is_called::integer > (SELECT COALESCE(max(id), 0) FROM ${table}) THEN 'номер свободен'
     ELSE 'следующий номер уже занят' END AS next_number
   FROM (SELECT pg_get_serial_sequence('${table}', 'id') AS name) AS q
-  LEFT JOIN pg_sequences AS s ON format('%I.%I', s.schemaname, s.sequencename) = q.name`;
+  LEFT JOIN LATERAL pg_get_sequence_data(q.name::regclass) AS s ON true`;

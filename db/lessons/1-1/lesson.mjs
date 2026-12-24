@@ -9,7 +9,7 @@ export default {
       text: `
         Создайте таблицу owners — хозяева квартир: id, name, phone, joined_on.
         joined_on — день, когда хозяин пришёл в «Ключ».`,
-      compare: [{ what: "Столбцы таблицы owners и их типы", sql: columnsOf("owners") }],
+      compare: [{ what: "Столбцы таблицы owners и их типы", table: "owners", sql: columnsOf("owners") }],
     },
     {
       kind: "state",
@@ -17,7 +17,7 @@ export default {
         Создайте таблицу apartments — квартиры: id, owner_id (номер хозяина), city, title, address,
         rooms (число комнат), area (площадь, бывает 40.5), price_per_night (рубли без копеек),
         pets_allowed (можно ли с животными), published_on (день публикации).`,
-      compare: [{ what: "Столбцы таблицы apartments и их типы", sql: columnsOf("apartments") }],
+      compare: [{ what: "Столбцы таблицы apartments и их типы", table: "apartments", sql: columnsOf("apartments") }],
     },
     {
       kind: "state",
@@ -39,11 +39,21 @@ export default {
       text: `
         Все студии: название и цена за ночь, сначала дешёвые.
         Студия — квартира, название которой начинается с этого слова.`,
+      wrong: ["SELECT title, price_per_night FROM apartments WHERE title ILIKE '%студия%' ORDER BY 2"],
+      variants: [
+        {
+          what: "появится квартира «Большая студия»",
+          sql: "INSERT INTO apartments (id, title, price_per_night) VALUES (1000, 'Большая студия', 1000)",
+        },
+      ],
     },
     {
       kind: "query",
       text: `
-        Квартиры в Казани или Калининграде не дороже 4000 за ночь: город, название, цена.`,
+        Квартиры в Казани или Калининграде не дороже 3900 за ночь: город, название, цена.`,
+      wrong: [
+        "SELECT city, title, price_per_night FROM apartments WHERE city IN ('Казань', 'Калининград') AND price_per_night < 3900",
+      ],
     },
     {
       kind: "query",

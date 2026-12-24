@@ -77,12 +77,15 @@ async function start(lesson) {
   if (config) console.log(`Ваши файлы: workspace/${lesson}. Веб-интерфейс: http://localhost:54380`);
 }
 
+async function requireOpened(lesson) {
+  const opened = await currentLesson();
+  if (opened === lesson) return;
+  throw new Stop(`Сейчас база ${opened ? `открыта на уроке ${opened}` : "не подготовлена"}. Сначала: lab start ${lesson}`);
+}
+
 async function check(lesson, taskArg) {
   const config = await getLessonConfig(lesson);
-  const opened = await currentLesson();
-  if (opened !== lesson) {
-    throw new Stop(`Сейчас база ${opened ? `открыта на уроке ${opened}` : "не подготовлена"}. Сначала: lab start ${lesson}`);
-  }
+  await requireOpened(lesson);
   const numbers = taskArg ? [getTask(config, taskArg)] : config.tasks.map((_, index) => index + 1);
   let solved = 0;
   for (const number of numbers) {
@@ -111,6 +114,7 @@ async function run(lesson, taskArg) {
   const number = getTask(await getLessonConfig(lesson), taskArg);
   const file = answerFile(lesson, number);
   if (!readAnswer(file)) throw new Stop(`Файл workspace/${lesson}/${number}.sql пока пустой.`);
+  await requireOpened(lesson);
   // Файл выполняется целиком или никак (-1): после ошибки в середине база остаётся прежней.
   return psql(["-1", "-v", "ON_ERROR_STOP=1", "-f", file]);
 }

@@ -10,7 +10,7 @@ export default {
         Создайте таблицу guests — id, name, email, phone — и загрузите в неё файл 1-2/guests.csv.
         Правил и ключей пока не добавляйте.`,
       compare: [
-        { what: "Столбцы таблицы guests и их типы", sql: columnsOf("guests") },
+        { what: "Столбцы таблицы guests и их типы", table: "guests", sql: columnsOf("guests") },
         { what: "Гости", sql: "SELECT id, name, email FROM guests" },
       ],
     },
@@ -23,12 +23,20 @@ export default {
     {
       kind: "query",
       text: `
-        Опубликованные квартиры, про которые хозяин не сказал, можно ли с животными: номер и название.`,
+        Опубликованные квартиры, куда нельзя обещать заезд с животным: хозяин отказал или ничего не ответил.
+        Номер и название.`,
+      right: ["SELECT id, title FROM apartments WHERE pets_allowed IS DISTINCT FROM true AND published_on IS NOT NULL"],
+      wrong: [
+        "SELECT id, title FROM apartments WHERE pets_allowed = false OR pets_allowed IS NULL AND published_on IS NOT NULL",
+        "SELECT id, title FROM apartments WHERE pets_allowed IS NULL AND published_on IS NOT NULL",
+      ],
     },
     {
       kind: "query",
+      needs: 2,
       text: `
         Как связаться с каждым гостем: имя и телефон, а если телефона нет — почта. Два столбца, все гости.`,
+      right: ["SELECT name, CASE WHEN phone IS NULL THEN email ELSE phone\nEND AS contact FROM guests"],
     },
     {
       kind: "state",

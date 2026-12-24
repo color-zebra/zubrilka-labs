@@ -1,4 +1,5 @@
 SELECT id, title
 FROM apartments
-WHERE pets_allowed IS NULL
-  AND published_on IS NOT NULL;
+WHERE published_on IS NOT NULL
+  AND (pets_allowed = false
+       OR pets_allowed IS NULL);

@@ -46,6 +46,15 @@ export async function selftest() {
       }
       const after = await checkTask(lesson, config, number, solution);
       report(!after.skipped && !after.problems, `${name}: эталон принят`, after.problems);
+      for (const [verdict, answers] of [["right", task.right], ["wrong", task.wrong]]) {
+        for (const [i, sql] of (answers ?? []).entries()) {
+          const file = join(dir, "attempt.sql");
+          writeFileSync(file, sql);
+          const { problems } = await checkTask(lesson, config, number, file);
+          const ok = verdict === "right" ? !problems : Boolean(problems);
+          report(ok, `${name}: ${verdict === "right" ? "другое верное решение принято" : "похожее неверное отклонено"} (${i + 1})`, problems);
+        }
+      }
     }
     for (const [index, task] of config.tasks.entries()) {
       if (task.kind === "query") continue;

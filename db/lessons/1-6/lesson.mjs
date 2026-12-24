@@ -66,6 +66,7 @@ export default {
       compare: [
         {
           what: "Столбцы таблицы season_prices и их типы",
+          table: "season_prices",
           sql: columnsOf("season_prices", ["apartment_id", "starts_on", "ends_on", "price_per_night"]),
         },
         { what: "Сезоны", sql: "SELECT apartment_id, starts_on, ends_on, price_per_night FROM season_prices" },
@@ -86,6 +87,7 @@ export default {
     },
     {
       kind: "query",
+      needs: 4,
       text: `
         Сколько стоит ночь с 31 августа на 1 сентября 2026 года в каждой квартире Сочи: название и цена.
         Есть сезон на 31 августа — цена сезона, нет — обычная.`,
@@ -97,7 +99,7 @@ export default {
         и reviews_count (число отзывов, обязательный; без отзывов — 0) и посчитайте их для всех квартир.`,
       compare: [
         { what: "Новые столбцы и их типы", sql: columnsOf("apartments", ["rating_avg", "reviews_count"]) },
-        { what: "Оценки квартир", sql: "SELECT title, round(rating_avg, 2) AS rating_avg, reviews_count FROM apartments" },
+        { what: "Оценки квартир", sql: "SELECT title, rating_avg, reviews_count FROM apartments" },
       ],
       rules: [
         { what: "число отзывов NULL", error: NOT_NULL, sql: "UPDATE apartments SET reviews_count = NULL WHERE id = 1" },
