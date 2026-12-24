@@ -30,6 +30,18 @@ export default {
       text: `
         Пустой август: опубликованные квартиры, в которые в августе 2026 года никто не заезжал.
         Отменённая бронь — не заезд. Номер и название.`,
+      variants: [
+        {
+          what: "у квартиры на август будет и отменённая, и действующая бронь",
+          sql: `INSERT INTO bookings (id, apartment_id, guest_id, check_in, check_out, price_per_night, status)
+                VALUES (1000, 6, 8, '2026-08-20', '2026-08-22', 6500, 'cancelled')`,
+        },
+      ],
+      wrong: [
+        `SELECT DISTINCT a.id, a.title FROM apartments AS a
+         LEFT JOIN bookings AS b ON b.apartment_id = a.id AND b.check_in BETWEEN '2026-08-01' AND '2026-08-31'
+         WHERE a.published_on IS NOT NULL AND (b.id IS NULL OR b.status = 'cancelled')`,
+      ],
     },
     {
       kind: "query",
