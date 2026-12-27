@@ -1,0 +1,52 @@
+name: Чиним сервер
+
+on:
+  push:
+    paths: [server/**, .github/workflows/server.yml]
+  pull_request:
+    paths: [server/**, .github/workflows/server.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  selftest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - name: Поднять базу, чужие сервисы и серверы
+        run: |
+          docker compose up -d --wait postgres
+          docker compose up -d neighbors server
+          docker compose --profile selftest up -d server-selftest
+      - name: Эталоны, другие верные решения и неверные
+        run: docker compose run --rm -e LAB_VERBOSE=1 lab selftest
+      - name: Путь ученика
+        run: |
+          docker compose run --rm lab start 1-1
+          curl --fail --silent http://localhost:54400/health
+          if docker compose run --rm lab check 1-1 1; then exit 1; fi
+          docker compose run --rm lab solution 1-1 1
+          docker compose run --rm lab load обычная
+          docker compose run --rm lab profile обычная
+          docker compose run --rm lab start 1-4
+          docker compose run --rm lab heap
+          docker compose run --rm lab load робот
+          docker compose run --rm lab heap
+          docker compose run --rm lab heap сравнить
+          docker compose run --rm lab start 1-6
+          docker compose run --rm lab load выкатка
+          docker compose run --rm lab stop-server
+          docker compose run --rm lab reset
+      - name: Журнал при ошибке
+        if: failure()
+        run: docker compose --profile selftest logs

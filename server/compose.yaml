@@ -1,0 +1,91 @@
+name: zubrilka-server
+
+services:
+  postgres:
+    image: postgres:18@sha256:979bccfde35445db618c65107d27d08c6c21339d8dc3ad4c830c6633947be0e4
+    # Базу не бережём: её заново создаёт lab start. Поэтому на диск она пишет без лишней осторожности.
+    command: postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=128MB -c max_connections=60
+    environment:
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - data:/var/lib/postgresql
+    healthcheck:
+      # Через сеть, а не через сокет: пока идёт первый запуск, база отвечает только в сокет.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  # Чужие сервисы: подсказка адресов, почта и банк. Умеют молчать, обрывать ответ и отказывать.
+  neighbors:
+    build: ./image
+    init: true
+    command: ["node", "/app/neighbors.mjs"]
+    volumes:
+      - ./app:/app:ro
+
+  # Сервер «Ключа». Код — в workspace/server/src, после сохранения перезапускается сам. Запускает его надзиратель, app/keeper.mjs.
+  server: &server
+    build: ./image
+    init: true
+    command: ["node", "/app/keeper.mjs"]
+    # Столько же, сколько у «Ключа» в курсе. Памяти подкачки нет: иначе сервер не падал бы, а еле шевелился.
+    mem_limit: 640m
+    memswap_limit: 640m
+    environment: &server-environment
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: klyuch
+      NEIGHBORS_URL: http://neighbors:4000/student
+    volumes:
+      - ./app:/app:ro
+      - ./workspace:/workspace:ro
+    # Имена соседей знает сам Docker, а в интернет сервер не ходит. Без этой строки имя остановленной службы искалось бы снаружи.
+    dns: 127.0.0.1
+    ports:
+      - "127.0.0.1:54400:3000"
+      # Отладчик даёт полную власть над процессом, поэтому открыт только на этом компьютере.
+      - "127.0.0.1:54429:9229"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Такой же сервер для lab selftest: своя база и свой код, работу ученика не трогает.
+  server-selftest:
+    <<: *server
+    profiles: [selftest]
+    environment:
+      <<: *server-environment
+      PGDATABASE: klyuch_selftest
+      NEIGHBORS_URL: http://neighbors:4000/selftest
+    volumes:
+      - ./app:/app:ro
+      - selftest:/workspace:ro
+    ports: []
+
+  # Не служба, а команда: docker compose run --rm lab start 1-2
+  lab:
+    profiles: [tools]
+    build: ./image
+    entrypoint: ["node", "/lab/cli/main.mjs"]
+    working_dir: /lab/workspace
+    # Проверки открывают тысячи соединений подряд, и у контейнера кончались свободные порты.
+    sysctls:
+      net.ipv4.ip_local_port_range: "1024 65535"
+      net.ipv4.tcp_tw_reuse: 1
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    volumes:
+      - .:/lab:ro
+      - ./workspace:/lab/workspace
+      - selftest:/selftest
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  data:
+  selftest:
