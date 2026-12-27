@@ -1,6 +1,7 @@
 import { runQuery, withDb, WORK_DB } from "../../cli/db.mjs";
 import { countBy, countQueries, countQueriesOf, request, sleep } from "../../cli/http.mjs";
 import { withRedis } from "../../cli/stores.mjs";
+import { swap } from "../probes.mjs";
 
 const DATES = "from=2029-09-21&to=2029-09-23";
 
@@ -83,7 +84,8 @@ async function probeCard() {
   const newPrice = Number(price) + 500;
   try {
     const first = await request("GET", CARD);
-    if (first.status !== 200 || first.body?.id !== 20) return [`${CARD} отвечает ${first.status}. Причина — в журнале: docker compose logs server`];
+    if (first.status !== 200) return [`${CARD} отвечает ${first.status}. Причина — в журнале: docker compose logs server`];
+    if (first.body?.id !== 20) return [`${CARD} отвечает 200, но это не карточка квартиры 20: ${JSON.stringify(first.body).slice(0, 120)}.`];
     if (!Array.isArray(first.body.reviews) || !Array.isArray(first.body.amenities)) return ["Из карточки пропали отзывы или удобства."];
     const { response, queries } = await countQueries("GET", CARD);
     if (queries > 0) return ["Карточку открыли второй раз, а сервер снова пошёл в базу."];
@@ -121,6 +123,31 @@ async function probeOrder(oldPrice) {
     : ["Карточку открыли в тот миг, когда цена как раз менялась, и старая цена осталась в кэше. Посмотрите, что происходит раньше: правка в базе или удаление ключа."];
 }
 
+/** База один раз обрывает запрос карточки на полпути. Потом она снова работает, и карточка обязана открыться. */
+async function probeFailure() {
+  await dropKeys("card:*");
+  await withDb(WORK_DB, async (db) => {
+    await db.query("BEGIN");
+    await db.query("LOCK TABLE apartments IN ACCESS EXCLUSIVE MODE");
+    let done = false;
+    const failing = request("GET", CARD).finally(() => { done = true; });
+    while (!done) {
+      await db.query(`SELECT pg_cancel_backend(pid) FROM pg_stat_activity
+        WHERE usename = current_user AND pg_backend_pid() = ANY (pg_blocking_pids(pid))`);
+      await sleep(50);
+    }
+    await db.query("ROLLBACK");
+    await failing;
+  });
+  let status = 0;
+  for (let i = 0; i < 3; i += 1) {
+    ({ status } = await request("GET", CARD));
+    if (status === 200) return [];
+    await sleep(1000);
+  }
+  return [`База один раз оборвала запрос, и с тех пор ${CARD} отвечает ${status}, хотя база снова работает. Упавший расчёт тоже надо забыть.`];
+}
+
 async function probeStampede() {
   const [[price]] = await readDb("SELECT price_per_night FROM apartments WHERE id = 20");
   const crowd = (paths) => Promise.all(paths.map((path) => request("GET", path, null, 20_000)));
@@ -142,7 +169,8 @@ async function probeStampede() {
     const seen = await request("GET", CARD);
     if (seen.body?.price_per_night !== Number(price) + 700) return ["Ключ удалили, а сервер всё ещё отдаёт прошлую карточку: он не забыл законченный расчёт."];
     const missing = [await request("GET", "/apartments/0"), await request("GET", "/apartments/0")];
-    return missing.some(({ status }) => status !== 404) ? ["На квартиру, которой нет, сервер больше не отвечает 404."] : [];
+    if (missing.some(({ status }) => status !== 404)) return ["На квартиру, которой нет, сервер больше не отвечает 404."];
+    return await probeFailure();
   } finally {
     await setPrice(20, price);
     await dropKeys("card:*");
@@ -236,6 +264,11 @@ async summary(@Param('id', ParseIntPipe) id: number, @Query('from') from: string
   await quickly(redis.set(key, JSON.stringify(answer), { EX: 60 }));
   return answer;
 }`,
+        swap(["[id, from, to, ", "[id, from, "]),
+        swap(["{\n      EX: 60,\n    }", "{}"]),
+      ],
+      right: [
+        swap(["'summary:' +\n    [id, from, to, rooms ?? 'any'].join(':')", "`summary:${JSON.stringify([id, from, to, rooms])}`"]),
       ],
     },
     {
@@ -250,6 +283,10 @@ async changePrice(@Param('id', ParseIntPipe) id: number, @Body('price', ParseInt
   if (rows.length === 0) throw new NotFoundException('Квартиры нет');
   return rows[0];
 }`,
+        swap(["  await quickly(redis.del(`card:${id}`));\n", ""]),
+      ],
+      right: [
+        swap(["  const { rows } = await pool.query(\n    `UPDATE", "  await quickly(redis.del(`card:${id}`));\n  const { rows } = await pool.query(\n    `UPDATE"]),
       ],
     },
     {
@@ -262,6 +299,28 @@ async changePrice(@Param('id', ParseIntPipe) id: number, @Body('price', ParseInt
   const work = loading.get(id) ?? loadAndSave(id);
   loading.set(id, work);
   return work;
+}`,
+        // После ошибки обещание остаётся в Map навсегда.
+        swap([".finally(() => {\n    loading.delete(id);\n  })", ".then((card) => {\n    loading.delete(id);\n    return card;\n  })"]),
+      ],
+      right: [
+        // Очередь к базе держит не память сервера, а замок в Redis.
+        `@Get(':id')
+async card(@Param('id', ParseIntPipe) id: number) {
+  const key = \`card:\${id}\`;
+  for (let i = 0; i < 100; i += 1) {
+    const saved = await quickly(redis.get(key));
+    if (saved) return JSON.parse(saved);
+    if (await quickly(redis.set(\`lock:\${id}\`, '1', { NX: true, PX: 5000 }))) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  try {
+    const card = await loadCard(id);
+    await quickly(redis.set(key, JSON.stringify(card), { EX: 600 }));
+    return card;
+  } finally {
+    await quickly(redis.del(\`lock:\${id}\`));
+  }
 }`,
       ],
     },
@@ -293,6 +352,9 @@ async login(@Body('email') email: string, @Body('code') code: string) {
   await quickly(redis.del(key));
   return { email };
 }`,
+      ],
+      right: [
+        swap([".set(key, 0, { EX: 900, NX: true })\n      .incr(key)", ".incr(key)\n      .expire(key, 900, 'NX')"], ["replies?.[1]", "replies?.[0]"]),
       ],
     },
   ],

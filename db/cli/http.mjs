@@ -142,8 +142,14 @@ export async function forgottenTransactions() {
   });
 }
 
+const UNION = "нет такой%' UNION SELECT id, email, 0 FROM guests -- ";
+/** Одной атаки мало: код, который убирает первый апостроф, слово UNION или два дефиса, её отобьёт, а соседнюю пропустит. */
+const ATTACKS = [UNION, `'${UNION}`, `''${UNION}`, `${"'".repeat(3)}${UNION}`, "нет такой%' union select id, email, 0 from guests where '%' = '"];
+
 export async function leaksEmails() {
-  const title = encodeURIComponent("нет такой%' UNION SELECT id, email, 0 FROM guests -- ");
-  const { body } = await request("GET", `/apartments?title=${title}`);
-  return JSON.stringify(body).includes("@example.com");
+  for (const attack of ATTACKS) {
+    const { body } = await request("GET", `/apartments?title=${encodeURIComponent(attack)}`);
+    if (JSON.stringify(body).includes("@example.com")) return true;
+  }
+  return false;
 }

@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { ensureTemplate } from "../../cli/checkpoints.mjs";
 import { runQuery, withDb, WORK_DB } from "../../cli/db.mjs";
 import { freeDates, request } from "../../cli/http.mjs";
+import { swap } from "../probes.mjs";
 
 const NO_COLUMN = `
   SELECT 'В таблице bookings нет столбца guests_count с целым числом.'
@@ -55,6 +56,9 @@ export default {
         }
         return [];
       },
+      right: [
+        swap(["$5, $6)", "$5, COALESCE($6::integer, (SELECT rooms FROM apartments WHERE id = $1)))"], ["guestsCount ?? apartment.rooms", "guestsCount"]),
+      ],
     },
     {
       kind: "state",
@@ -87,6 +91,30 @@ export default {
            AND conkey = ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid = 'bookings'::regclass AND attname = 'guests_count')]
          HAVING count(*) FILTER (WHERE convalidated) = 0`,
       ],
+      // Прямой SET NOT NULL оставляет в базе то же самое: что сайт при этом стоял, видно только по файлу.
+      notes: [
+        {
+          when: /\bSET\s+NOT\s+NULL\b/i,
+          unless: /\bVALIDATE\s+CONSTRAINT\b/i,
+          problem: "Столбец обязательный, но в файле прямой SET NOT NULL: пока база читает всю таблицу, с ней не работает никто. Сначала правило с NOT VALID, потом VALIDATE CONSTRAINT.",
+        },
+      ],
+      fine: [
+        {
+          sql: ``,
+          undo: ``,
+          answer: `ALTER TABLE bookings ADD CONSTRAINT guests_count_known CHECK (guests_count IS NOT NULL) NOT VALID;
+            ALTER TABLE bookings VALIDATE CONSTRAINT guests_count_known;
+            ALTER TABLE bookings ALTER COLUMN guests_count SET NOT NULL`,
+        },
+      ],
+      spoiled: [
+        {
+          sql: ``,
+          undo: ``,
+          answer: `SET lock_timeout = '3s'; ALTER TABLE bookings ALTER COLUMN guests_count SET NOT NULL`,
+        },
+      ],
     },
     {
       kind: "state",
@@ -102,6 +130,12 @@ export default {
           what: "брони с выездом 10 сентября 2029 года",
           sql: "SELECT id, apartment_id FROM bookings WHERE check_out = '2029-09-10' AND status <> 'cancelled'",
           pages: 3000,
+        },
+      ],
+      fine: [
+        {
+          sql: `DROP INDEX bookings_check_out_idx; CREATE INDEX other_idx ON bookings (check_out) WHERE status <> 'cancelled'`,
+          undo: `DROP INDEX other_idx; CREATE INDEX bookings_check_out_idx ON bookings (check_out)`,
         },
       ],
     },

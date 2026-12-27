@@ -1,13 +1,19 @@
 // Самопроверка лаборатории для авторов и CI: работает на базе klyuch_selftest, базу и файлы ученика не трогает.
 // Эталон обязан пройти свою проверку, неверный ответ — не пройти, а после всех эталонов урока
 // каждое задание state и rules по-прежнему выполнено.
+//
+// Чужие ответы лежат в самих заданиях:
+// - right и wrong — тексты ответов, верные и неверные, или swap(…) — эталон с заменой. В задании state каждый выполняется на своей копии базы;
+// - fine и spoiled — верные и неверные состояния: { sql, undo }. Для большой базы, которую долго копировать. answer — что
+//   при этом написано в файле ученика.
+// Гонка — дело случая, поэтому новый вариант прогоняют много раз: selftest 2-5 4 10.
 import { spawnSync } from "node:child_process";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkpoints, ensureTemplate, lessons, openCheckpoint } from "./checkpoints.mjs";
 import { checkTask, FILES, languageOf, lessonFiles, loadLesson, looksAtBase, solutionFile } from "./check.mjs";
 import { runClickHouseFile } from "./clickhouse.mjs";
-import { dropDatabase, withDb, WORK_DB } from "./db.mjs";
+import { ADMIN, dropDatabase, withDb, WORK_DB } from "./db.mjs";
 import {
   countQueries, forgottenTransactions, leaksEmails, raceForBooking, survivesFailedCancels, waitForRestart,
 } from "./http.mjs";
@@ -90,14 +96,40 @@ async function applySolution(task, text) {
   }
 }
 
-async function runOnServer({ file }, method) {
+async function runOnServer({ file }, ...solutions) {
   const now = Date.now();
-  putSolution("/selftest", file, method);
+  putSolution("/selftest", file, ...solutions);
   return waitForRestart(now);
 }
 
+const BEFORE = `${WORK_DB}_before`;
+
+async function copyDatabase(from, to) {
+  await dropDatabase(to);
+  await withDb("postgres", async (admin) => {
+    // Копию снимают только с базы, к которой никто не подключён, а сервер держит свои соединения открытыми.
+    await admin.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1", [from]);
+    await admin.query(`CREATE DATABASE ${to} OWNER student TEMPLATE ${from}`);
+  }, ADMIN);
+}
+
+const textOf = (answer, solution) => (typeof answer === "function" ? answer(solution) : answer);
+
+/** Один и тот же ответ проверяется times раз. hits — сколько раз проверка решила верно, problems — всё, что она сказала. */
+async function checkMany(times, wanted, check) {
+  let hits = 0;
+  const problems = new Set();
+  for (let i = 0; i < times; i++) {
+    const result = await check();
+    const accepted = !result.skipped && !result.problems;
+    if (accepted === wanted) hits += 1;
+    for (const problem of result.problems ?? []) problems.add(problem);
+  }
+  return { hits, problems: [...problems] };
+}
+
 /** Без аргумента — все уроки, с аргументом — один урок или одно его задание: пока его пишешь, остальные ждать незачем. */
-export async function selftest(only, onlyTask) {
+export async function selftest(only, onlyTask, times = 1) {
   const started = Date.now();
   const dir = FILES;
   rmSync(dir, { recursive: true, force: true });
@@ -107,6 +139,13 @@ export async function selftest(only, onlyTask) {
     if (!ok) failures += 1;
     console.log(`${ok ? "OK  " : "FAIL"} ${name}`);
     if (!ok && problems) console.log(problems.join("\n"));
+  };
+
+  /** Верный ответ обязан пройти, неверный — нет, и так каждый раз. */
+  const judge = async (name, wanted, check) => {
+    const { hits, problems } = await checkMany(times, wanted, check);
+    report(hits === times, times > 1 ? `${name} — ${hits} из ${times}` : name, problems);
+    if (times > 1 && !wanted && hits === times) console.log(problems.slice(0, 4).map((line) => `       ${line.trim().slice(0, 220)}`).join("\n"));
   };
 
   for (const point of only ? [only] : checkpoints.keys()) await ensureTemplate(point);
@@ -154,41 +193,67 @@ export async function selftest(only, onlyTask) {
       if (spoiled) report(false, `${name}: подготовка не выполнилась`, spoiled);
       if (scenario) await load(scenario, 3);
       const text = readFileSync(solution, "utf8");
+      if (task.kind === "state" && (task.right || task.wrong)) {
+        await copyDatabase(WORK_DB, BEFORE);
+        for (const [wanted, answers] of [[true, task.right], [false, task.wrong]]) {
+          for (const [i, other] of (answers ?? []).entries()) {
+            const sql = textOf(other, text);
+            const file = writeAnswer(task, "attempt", sql);
+            const failed = await applySolution(task, sql);
+            if (failed) report(false, `${name}: вариант ${i + 1} не выполнился`, failed);
+            else await judge(`${name}: ${wanted ? "другое верное решение принято" : "похожее неверное отклонено"} (${i + 1})`, wanted, () => checkTask(lesson, config, number, file, TRUST));
+            await copyDatabase(BEFORE, WORK_DB);
+          }
+        }
+        await dropDatabase(BEFORE);
+      }
       if (looksAtBase(task)) {
         const failed = await applySolution(task, text);
         if (failed) report(false, `${name}: эталон не выполнился`, failed);
       }
       if (task.kind === "server") report(await runOnServer(task, text), `${name}: сервер перезапустился с эталоном`);
-      const after = await checkTask(lesson, config, number, solution, TRUST);
-      report(!after.skipped && !after.problems, `${name}: эталон принят`, after.problems);
-      for (const [verdict, answers] of [["right", task.right], ["wrong", task.wrong]]) {
-        for (const [i, sql] of (answers ?? []).entries()) {
+      await judge(`${name}: эталон принят`, true, () => checkTask(lesson, config, number, solution, TRUST));
+      for (const [wanted, answers] of task.kind === "state" ? [] : [[true, task.right], [false, task.wrong]]) {
+        for (const [i, other] of (answers ?? []).entries()) {
+          const sql = textOf(other, text);
           const file = writeAnswer(task, "attempt", sql);
-          if (task.kind === "server") await runOnServer(task, sql);
-          const { problems } = await checkTask(lesson, config, number, file, TRUST);
-          const ok = verdict === "right" ? !problems : Boolean(problems);
-          report(ok, `${name}: ${verdict === "right" ? "другое верное решение принято" : "похожее неверное отклонено"} (${i + 1})`, problems);
+          const what = `${name}: ${wanted ? "другое верное решение принято" : "похожее неверное отклонено"} (${i + 1})`;
+          // Код, который не запустился, проверка тоже отклонит, но ничего этим не докажет.
+          if (task.kind === "server" && !(await runOnServer(task, text, sql))) report(false, `${what}: сервер с ним не запустился`);
+          else {
+            await judge(what, wanted, async () => {
+              // Прошлый круг мог испортить сервер: каждый начинаем с перезапуска, иначе повторы ничего не доказывают.
+              if (task.kind === "server" && times > 1) await runOnServer(task, text, sql);
+              return checkTask(lesson, config, number, file, TRUST);
+            });
+          }
         }
       }
       if (task.kind === "server" && (task.right || task.wrong)) await runOnServer(task, text);
-      // Состояние базы, похожее на верное: портим, ждём отказа, возвращаем.
-      for (const [i, { sql, undo }] of (task.spoiled ?? []).entries()) {
-        const spoil = (text) => (task.kind === "clickhouse" ? applySolution(task, text) : withDb(WORK_DB, (db) => db.query(text)));
-        await spoil(sql);
-        const { problems } = await checkTask(lesson, config, number, solution, TRUST);
-        report(Boolean(problems), `${name}: похожее неверное состояние отклонено (${i + 1})`);
-        await spoil(undo);
+      // Другое состояние базы, верное или только похожее на верное: меняем, проверяем, возвращаем.
+      for (const [wanted, states] of [[true, task.fine], [false, task.spoiled]]) {
+        for (const [i, { sql, undo, answer }] of (states ?? []).entries()) {
+          const change = async (text) => {
+            const failed = text && (await applySolution({ ...task, ownTransaction: true }, text));
+            if (failed) report(false, `${name}: состояние ${i + 1} не получилось`, failed);
+          };
+          const file = answer ? writeAnswer(task, "attempt", answer) : solution;
+          await change(sql);
+          await judge(`${name}: ${wanted ? "другое верное состояние принято" : "похожее неверное состояние отклонено"} (${i + 1})`, wanted, () => checkTask(lesson, config, number, file, TRUST));
+          await change(undo);
+        }
       }
     }
     for (const [index, task] of config.tasks.entries()) {
       if (onlyTask || (task.kind !== "server" && !looksAtBase(task))) continue;
-      const { problems } = await checkTask(lesson, config, index + 1, join(dir, "wrong.sql"), TRUST);
+      const { problems } = await checkTask(lesson, config, index + 1, solutionFile(lesson, index + 1), TRUST);
       report(!problems, `${lesson}, задание ${index + 1}: держится до конца урока`, problems);
     }
   }
   await dropDatabase(WORK_DB);
   // Её создаёт урок 2-6: там разворачивают копию.
   await dropDatabase(`${WORK_DB}_copy`);
+  await dropDatabase(BEFORE);
   console.log(failures ? `\nПровалено: ${failures}` : `\nВсё в порядке. Минут: ${((Date.now() - started) / 60_000).toFixed(1)}.`);
   return failures === 0;
 }

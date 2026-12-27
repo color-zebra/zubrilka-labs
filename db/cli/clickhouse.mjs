@@ -1,6 +1,6 @@
 // Задания для ClickHouse: файл .sql, но выполняет его ClickHouse. Транзакций в нём нет, поэтому запрос на изменённых
 // данных проверяем в отдельной маленькой базе.
-import { explainDifference, plural } from "./compare.mjs";
+import { explainDifference, forgotOrder, plural } from "./compare.mjs";
 import { WORK_DB } from "./db.mjs";
 import { printTable } from "./print.mjs";
 import { splitStatements, withClickHouse } from "./stores.mjs";
@@ -110,7 +110,7 @@ async function checkQuery(client, task, solution, answer) {
     });
     if (other.problems) return [`  На нынешних данных ответ сошёлся, но если ${what}, запрос ошибётся.`, ...other.problems];
   }
-  return null;
+  return forgotOrder(task, answer);
 }
 
 export const checkClickHouse = (task, solution, answer) =>

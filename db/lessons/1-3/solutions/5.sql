@@ -13,7 +13,8 @@ CREATE TABLE bookings (
     CHECK (status IN
       ('new', 'confirmed', 'cancelled')),
   created_at timestamptz NOT NULL DEFAULT now(),
-  CHECK (check_out > check_in)
+  CONSTRAINT dates_in_order
+    CHECK (check_out > check_in)
 );
 
 \i 1-3/bookings.sql

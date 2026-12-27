@@ -1,5 +1,6 @@
 import { runQuery, withDb, WORK_DB } from "../../cli/db.mjs";
 import { borrowedConnections, countQueries, leaksEmails, request } from "../../cli/http.mjs";
+import { swap } from "../probes.mjs";
 
 const search = (title) => request("GET", `/apartments?title=${encodeURIComponent(title)}`);
 /** Ответ базы одним значением JSON: так его удобно сравнить с ответом сервера. */
@@ -9,6 +10,11 @@ const pick = (rows, fields) => JSON.stringify(rows.map((row) => fields.map((fiel
 /** Порядок по дню заезда обязателен, а брони с одним днём заезда могут идти в любом порядке. */
 const byCheckIn = (rows) => rows.every((row, i) => i === 0 || rows[i - 1]?.check_in <= row?.check_in)
   ? [...rows].sort((a, b) => (a.check_in < b.check_in ? -1 : a.check_in > b.check_in ? 1 : a.id - b.id)) : rows;
+/** Брони те же, а порядок может быть любым. */
+const sameSet = (mine, expected) => {
+  const ids = (rows) => JSON.stringify(rows.map((row) => row?.id).sort((a, b) => a - b));
+  return Array.isArray(mine) && ids(mine) === ids(expected);
+};
 const same = (mine, expected, fields) => Array.isArray(mine) && pick(mine, fields) === pick(expected, fields);
 
 const REPORT = (from, to) => `
@@ -35,6 +41,10 @@ export default {
       },
       wrong: [
         "@Get()\nasync search(@Query('title') title: string) {\n  const { rows } = await pool.query(\n    `SELECT id, title, price_per_night FROM apartments\n     WHERE title ILIKE '%$1%' ORDER BY id LIMIT 20`,\n    [title],\n  );\n  return rows;\n}\n",
+        // Убирают только первый апостроф, первые два, два дефиса: запрос по-прежнему склеен из чужого текста.
+        swap(["'%' || $1 || '%'", "'%${title.replace(\"'\", \"\")}%'"], ["LIMIT 20`,\n    [title],", "LIMIT 20`,"]),
+        swap(["'%' || $1 || '%'", "'%${title.replace(\"'\", \"\").replace(\"'\", \"\")}%'"], ["LIMIT 20`,\n    [title],", "LIMIT 20`,"]),
+        swap(["'%' || $1 || '%'", "'%${title.replace(/--/g, \"\")}%'"], ["LIMIT 20`,\n    [title],", "LIMIT 20`,"]),
       ],
       right: [
         "@Get()\nasync search(@Query('title') title: string) {\n  const { rows } = await pool.query(\n    `SELECT id, title, price_per_night FROM apartments\n     WHERE title ILIKE $1 ORDER BY id LIMIT 20`,\n    [`%${title}%`],\n  );\n  return rows;\n}\n",
@@ -54,6 +64,10 @@ export default {
       },
       wrong: [
         "@Get(':id/report')\nasync report(@Param('id', ParseIntPipe) id: number, @Query('month') month: string) {\n  const { rows } = await pool.query(\n    `SELECT a.id, a.title, sum(p.amount)::integer AS income\n     FROM apartments AS a\n     JOIN bookings AS b ON b.apartment_id = a.id\n     JOIN payments AS p ON p.booking_id = b.id\n     WHERE a.owner_id = $1 AND b.check_in >= $2::date AND b.check_in < $2::date + 31\n     GROUP BY a.id ORDER BY income DESC, a.id`,\n    [id, `${month}-01`],\n  );\n  return rows;\n}\n",
+        swap(["interval '1 month'", "interval '30 days'"]),
+      ],
+      right: [
+        swap([">= $2::date", ">= ($2 || '-01')::date"], ["< $2::date", "< ($2 || '-01')::date"], ["`${month}-01`", "month"]),
       ],
     },
     {
@@ -73,6 +87,7 @@ export default {
         for (const { id, title, bookings: mine } of response.body) {
           const expected = bookings.filter((booking) => booking.apartment_id === id);
           if (!Array.isArray(mine)) problems.push(`У квартиры «${title}» в поле bookings не список. Нет броней — пустой список.`);
+          else if (byCheckIn(mine) === mine && sameSet(mine, expected)) problems.push(`Брони квартиры «${title}» те же, но порядок другой: раньше шли от ранней к поздней.`);
           else if (!same(byCheckIn(mine), expected, ["id", "check_in", "check_out", "status"])) problems.push(`У квартиры «${title}» не те брони, что раньше: их ${mine.length}, а в базе ${expected.length}.`);
           else if (!same(byCheckIn(mine), expected, ["guest"])) problems.push(`В бронях квартиры «${title}» нет имени гостя в поле guest.`);
           if (problems.length) return problems;
@@ -81,13 +96,20 @@ export default {
       },
       wrong: [
         "@Get(':id/apartments')\nasync apartments(@Param('id', ParseIntPipe) id: number) {\n  const { rows: apartments } = await pool.query('SELECT id, title FROM apartments WHERE owner_id = $1 ORDER BY id', [id]);\n  await Promise.all(apartments.map(async (apartment) => {\n    const { rows } = await pool.query(\n      `SELECT b.id, b.check_in, b.check_out, b.status, g.name AS guest FROM bookings b JOIN guests g ON g.id = b.guest_id\n       WHERE b.apartment_id = $1 AND b.check_in >= $2 AND b.status <> 'cancelled' ORDER BY b.check_in`, [apartment.id, TODAY]);\n    apartment.bookings = rows;\n  }));\n  return apartments;\n}\n",
+        swap(["ORDER BY b.check_in`", "ORDER BY b.check_in DESC`"]),
+        swap(["b.status <> 'cancelled'", "b.status = 'confirmed'"]),
+        swap(["g.name AS guest", "g.email AS guest"]),
+      ],
+      right: [
+        swap(["byApartment.get(apartment.id) ?? []", "(byApartment.get(apartment.id) ?? []).map(({ apartment_id, ...booking }) => booking)"]),
       ],
     },
     {
       kind: "server",
       file: "bookings.ts",
       async probe() {
-        for (const guest of [297044, 208205]) {
+        // У гостя 11451 три брони с одним днём заезда: на нём видно порядок при равных днях.
+        for (const guest of [297044, 208205, 11451]) {
           const { response, queries, pages } = await countQueries("GET", `/bookings?guest=${guest}`);
           if (response.status === 404) return ["Адреса GET /bookings пока нет."];
           if (response.status !== 200) return [`GET /bookings?guest=${guest} отвечает ${response.status}. Причина — в журнале: docker compose logs server`];
@@ -101,7 +123,11 @@ export default {
           if (!Array.isArray(body) || body.length !== expected.length) {
             return [`У гостя ${guest} броней ${expected.length}, а в ответе ${Array.isArray(body) ? body.length : "не список"}.`];
           }
-          if (!same(body, expected, ["id", "title", "check_in", "check_out", "status"])) return ["Поля id, title, check_in, check_out, status или порядок броней не те."];
+          if (!same(body, expected, ["id", "title", "check_in", "check_out", "status"])) {
+            return [sameSet(body, expected) && same([...body].sort((a, b) => b.id - a.id), [...expected].sort((a, b) => b.id - a.id), ["id", "title", "check_in", "check_out", "status"])
+              ? `Брони гостя ${guest} верные, но порядок не тот: сначала поздние заезды, а при равном дне — большие номера.`
+              : "Поля id, title, check_in, check_out или status не те."];
+          }
           const i = expected.findIndex(({ paid }, index) => body[index].paid !== paid);
           if (i >= 0) return [`Бронь ${expected[i].id}: paid = ${JSON.stringify(body[i].paid)}, а должно быть число ${expected[i].paid}.`];
           if (queries > 2) return [`Ответ верный, но на него ушло запросов: ${queries}. Хватает одного.`];
@@ -112,6 +138,21 @@ export default {
       },
       wrong: [
         "@Get()\nasync list(@Query('guest', ParseIntPipe) guest: number) {\n  const { rows } = await pool.query(\n    `SELECT b.id, a.title, b.check_in, b.check_out, b.status, sum(p.amount)::integer AS paid\n     FROM bookings b JOIN apartments a ON a.id = b.apartment_id JOIN payments p ON p.booking_id = b.id\n     WHERE b.guest_id = $1 GROUP BY b.id, a.id ORDER BY b.check_in DESC, b.id DESC`,\n    [guest],\n  );\n  return rows;\n}\n",
+        swap(["ORDER BY b.check_in DESC, b.id DESC", "ORDER BY b.check_in DESC"]),
+        swap(["::integer", ""]),
+      ],
+      right: [
+        `@Get()
+async list(@Query('guest', ParseIntPipe) guest: number) {
+  const { rows } = await pool.query(
+    \`SELECT b.id, a.title, b.check_in, b.check_out, b.status,
+            (SELECT COALESCE(sum(amount), 0) FROM payments WHERE booking_id = b.id)::integer AS paid
+     FROM bookings AS b JOIN apartments AS a ON a.id = b.apartment_id
+     WHERE b.guest_id = $1 ORDER BY b.check_in DESC, b.id DESC\`,
+    [guest],
+  );
+  return rows;
+}`,
       ],
     },
     {
@@ -135,6 +176,20 @@ export default {
           await withDb(WORK_DB, (db) => db.query(`UPDATE bookings SET status = 'confirmed' WHERE id = ${id}`));
         }
       },
+      right: [
+        `@Post(':id/cancel')
+async cancel(@Param('id', ParseIntPipe) id: number) {
+  const { rows } = await pool.query('SELECT status FROM bookings WHERE id = $1', [id]);
+  if (rows.length === 0) throw new NotFoundException('Такой брони нет');
+  if (rows[0].status === 'cancelled') throw new ConflictException('Бронь уже отменена');
+  await pool.query("UPDATE bookings SET status = 'cancelled' WHERE id = $1", [id]);
+  return { id, status: 'cancelled' };
+}`,
+      ],
+      wrong: [
+        // Соединение возвращают только на одном из двух отказов.
+        swap(["if (rows[0].status === 'cancelled') {", "if (rows[0].status === 'cancelled') {\n      client.release();"], ["finally {\n    client.release();\n  }", "finally {\n  }"]),
+      ],
     },
   ],
 };

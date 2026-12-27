@@ -1,4 +1,11 @@
-// Общие пробы для заданий state: что за столбцы в таблице и свободен ли следующий номер.
+// Общее для заданий: пробы state — что за столбцы в таблице и свободен ли следующий номер — и чужие ответы для самопроверки.
+
+/** Чужой ответ — эталон, в котором что-то заменено: swap([было, стало], …). Видно саму ошибку, и от эталона он не отстанет. */
+export const swap = (...pairs) => (solution) =>
+  pairs.reduce((code, [from, to]) => {
+    if (!code.includes(from)) throw new Error(`В эталоне нет «${from}»: поправьте вариант в lesson.mjs.`);
+    return code.replace(from, () => to);
+  }, solution);
 
 /** Столбцы и вид типа: integer и bigint, text и varchar для проверки — одно и то же. */
 export const columnsOf = (table, only) => `
@@ -9,6 +16,7 @@ export const columnsOf = (table, only) => `
     WHEN data_type = 'boolean' THEN 'да или нет'
     WHEN data_type = 'date' THEN 'дата'
     WHEN data_type LIKE 'timestamp%' THEN 'момент времени: ' || data_type
+    WHEN data_type = 'USER-DEFINED' THEN 'свой тип ' || udt_name
     ELSE data_type END AS type
   FROM information_schema.columns
   WHERE table_schema = 'public' AND table_name = '${table}'

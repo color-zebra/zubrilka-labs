@@ -154,7 +154,7 @@ async function reset() {
   console.log(`База снова в начале урока ${lesson}. Ваши файлы с заданиями не тронуты.`);
 }
 
-const [command, first, second] = process.argv.slice(2);
+const [command, first, second, third] = process.argv.slice(2);
 try {
   let ok = true;
   if (command === "start") await start(getLesson(first));
@@ -164,7 +164,7 @@ try {
   else if (command === "reset") await reset();
   else if (command === "load") ok = await (await import("./load.mjs")).load(first, second);
   else if (command === "psql") ok = psql(process.argv.slice(3));
-  else if (command === "selftest") ok = await (await import("./selftest.mjs")).selftest(first && getLesson(first), second && Number(second));
+  else if (command === "selftest") ok = await (await import("./selftest.mjs")).selftest(first && getLesson(first), second && Number(second), Number(third ?? 1));
   else {
     if (command && command !== "help") console.log(`Команды «${command}» нет.\n`);
     console.log(HELP);

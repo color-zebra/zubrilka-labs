@@ -43,11 +43,18 @@ export async function withClickHouse(work, database = WORK_DB) {
   }
 }
 
-/** Команды ClickHouse в файле разделяет точка с запятой; клиент выполняет их по одной. */
-export const splitStatements = (sql) =>
-  sql
-    .split(/;[ \t]*(?:--[^\n]*)?(?:\n|$)/)
-    .filter((statement) => statement.replace(/--.*$/gm, "").trim());
+/** Команды ClickHouse в файле разделяет точка с запятой; клиент выполняет их по одной. В кавычках и в комментарии она не в счёт. */
+export function splitStatements(sql) {
+  const statements = [];
+  let start = 0;
+  for (const { 0: token, index } of sql.matchAll(/'(?:[^'\\]|\\.|'')*'|"[^"]*"|`[^`]*`|--[^\n]*|\/\*[\s\S]*?\*\/|;/g)) {
+    if (token !== ";") continue;
+    statements.push(sql.slice(start, index));
+    start = index + 1;
+  }
+  statements.push(sql.slice(start));
+  return statements.filter((statement) => statement.replace(/\/\*[\s\S]*?\*\/|--.*$/gm, "").trim());
+}
 
 export async function runClickHouse(client, sql) {
   for (const query of splitStatements(sql)) await client.command({ query });

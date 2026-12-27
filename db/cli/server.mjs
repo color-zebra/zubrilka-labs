@@ -85,15 +85,22 @@ function putMethod(code, name, text) {
 /**
  * Подставляет эталон в код сервера. В эталоне может быть несколько частей через пустую строку: методы контроллера и
  * объявления верхнего уровня. Строка «// bookings.ts» говорит, что дальше — другой файл. Нужно самопроверке.
+ * Ответов может быть несколько, они ложатся по очереди: чужой вариант — поверх эталона, а не поверх прошлого варианта.
  */
-export function putSolution(workspace, file, solution) {
-  let path = `${workspace}/server/src/${file}`;
-  for (const part of solution.trim().split(/\n\n(?=\S)/)) {
-    const [, other, text] = /^(?:\/\/ (\w+\.ts)\n)?([\s\S]*)$/.exec(part);
-    if (other) path = `${workspace}/server/src/${other}`;
-    const code = readFileSync(path, "utf8");
-    const declaration = /^(?:export )?(?:async )?(?:const|let|function) (\w+)/m.exec(text);
-    const method = /^async (\w+)\(/m.exec(text);
-    writeFileSync(path, declaration ? putDeclaration(code, declaration[1], text) : putMethod(code, method[1], text));
+export function putSolution(workspace, file, ...solutions) {
+  const pathOf = (name) => `${workspace}/server/src/${name}`;
+  const files = new Map();
+  for (const solution of solutions) {
+    let path = pathOf(file);
+    for (const part of solution.trim().split(/\n\n(?=\S)/)) {
+      const [, other, text] = /^(?:\/\/ (\w+\.ts)\n)?([\s\S]*)$/.exec(part);
+      if (other) path = pathOf(other);
+      const code = files.get(path) ?? readFileSync(path, "utf8");
+      const declaration = /^(?:export )?(?:async )?(?:const|let|function) (\w+)/m.exec(text);
+      const method = /^async (\w+)\(/m.exec(text);
+      files.set(path, declaration ? putDeclaration(code, declaration[1], text) : putMethod(code, method[1], text));
+    }
   }
+  // Каждый файл пишем один раз: сервер перезапускается на любую запись.
+  for (const [path, code] of files) writeFileSync(path, code);
 }

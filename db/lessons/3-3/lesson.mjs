@@ -1,3 +1,5 @@
+import { swap } from "../probes.mjs";
+
 const EVENTS = { events: "visitor % 50 = 0" };
 const HOURLY = { hourly_metrics: "1" };
 
@@ -46,6 +48,14 @@ export default {
                  SELECT at, kind, visitor, apartment_id, source FROM events WHERE apartment_id > 0`,
         },
       ],
+      fine: [
+        {
+          sql: `CREATE OR REPLACE TABLE apartment_events ENGINE = MergeTree ORDER BY (kind, apartment_id, at) AS
+                 SELECT at, kind, visitor, apartment_id, source FROM events WHERE apartment_id > 0`,
+          undo: `CREATE OR REPLACE TABLE apartment_events ENGINE = MergeTree ORDER BY (apartment_id, kind, at) AS
+                 SELECT at, kind, visitor, apartment_id, source FROM events WHERE apartment_id > 0`,
+        },
+      ],
     },
     {
       kind: "clickhouse",
@@ -60,16 +70,23 @@ export default {
           sql: `INSERT INTO events VALUES ('2029-08-31 23:59:59', 'view', 1, 9, 'Казань', 'реклама', 'телефон', 0);
                 INSERT INTO events VALUES ('2029-09-01 00:00:00', 'view', 2, 9, 'Казань', 'реклама', 'телефон', 0);`,
         },
+        {
+          what: "рекламу увидят ещё двести тысяч человек",
+          sql: "INSERT INTO events SELECT '2029-08-10 12:00:00', 'view', 100000000 + number, 9, 'Казань', 'реклама', 'телефон', 0 FROM numbers(200000);",
+        },
       ],
       right: [
         `SELECT city, uniqExact(if(kind = 'view', visitor, NULL)), uniqExact(if(kind = 'form', visitor, NULL)), uniqExact(if(kind = 'booking', visitor, NULL))
          FROM events WHERE source = 'реклама' AND toStartOfMonth(at) = '2029-08-01' GROUP BY city`,
+        swap(["at >= '2029-08-01' AND at < '2029-09-01'", "toDate(at) BETWEEN '2029-08-01' AND '2029-08-31'"]),
       ],
       wrong: [
         `SELECT city, countIf(kind = 'view'), countIf(kind = 'form'), countIf(kind = 'booking')
          FROM events WHERE source = 'реклама' AND at >= '2029-08-01' AND at < '2029-09-01' GROUP BY city`,
         `SELECT city, uniqExactIf(visitor, kind = 'view'), uniqExactIf(visitor, kind = 'form'), uniqExactIf(visitor, kind = 'booking')
          FROM events WHERE source = 'реклама' AND at BETWEEN '2029-08-01' AND '2029-09-01' GROUP BY city`,
+        // uniq считает приблизительно: ошибку видно только на большом числе людей.
+        swap(["uniqExactIf(visitor, kind = 'view')", "uniqIf(visitor, kind = 'view')"]),
       ],
     },
     {
@@ -83,13 +100,18 @@ export default {
         `SELECT device, countIf(kind = 'form') AS o, countIf(kind = 'booking') AS b, round(100 * b / o, 1) FROM events GROUP BY device`,
         `SELECT device, uniqExactIf(visitor, kind = 'form') AS o, uniqExactIf(visitor, kind = 'booking') AS b, round(b / o, 1) FROM events GROUP BY device`,
       ],
+      right: [
+        `SELECT device, sum(f) AS o, sum(b), round(100 * sum(b) / sum(f), 1)
+         FROM (SELECT device, visitor, max(kind = 'form') AS f, max(kind = 'booking') AS b FROM events GROUP BY device, visitor) GROUP BY device`,
+      ],
     },
     {
       kind: "script",
       text: `
         Старые события загружают в таблицу old_events. Этот код верный, но вставляет по одной строке.
         Перепишите функцию load: вставляйте пачками, не больше десяти тысяч строк в каждой.
-        rows отдаёт строки по одной, client — клиент ClickHouse. Импорты не нужны.`,      blank: BLANK,
+        rows отдаёт строки по одной, client — клиент ClickHouse. Импорты не нужны.`,
+      blank: BLANK,
       right: [
         `export async function load(client, rows) {
   let batch = [];
@@ -139,6 +161,8 @@ export default {
         slow — сколько ответов шли дольше 500 мс.`,
       facts: [
         `SELECT 'Таблицы hourly_metrics нет.' WHERE NOT EXISTS (SELECT 1 FROM system.tables WHERE database = currentDatabase() AND name = 'hourly_metrics')`,
+        `SELECT 'hourly_metrics — представление: оно каждый раз заново читает сырые замеры. Нужна таблица со своими строками.'
+         FROM system.tables WHERE database = currentDatabase() AND name = 'hourly_metrics' AND engine = 'View'`,
         `SELECT concat('В hourly_metrics нет столбца ', name, '.') FROM (SELECT arrayJoin(['route', 'hour', 'requests', 'ms_sum', 'slow']) AS name)
          WHERE name NOT IN (SELECT name FROM system.columns WHERE database = currentDatabase() AND table = 'hourly_metrics')`,
         `SELECT concat('Строк в hourly_metrics: ', toString(mine), ', а должно быть ', toString(expected), ': по одной на страницу и час.')
@@ -156,6 +180,20 @@ export default {
                 SELECT route, toStartOfHour(at) AS hour, count() AS requests, avg(ms) AS ms_sum, countIf(ms > 500) AS slow FROM request_metrics GROUP BY route, hour`,
           undo: `CREATE OR REPLACE TABLE hourly_metrics ENGINE = MergeTree ORDER BY (route, hour) AS
                  SELECT route, toStartOfHour(at) AS hour, count() AS requests, sum(ms) AS ms_sum, countIf(ms > 500) AS slow FROM request_metrics GROUP BY route, hour`,
+        },
+        {
+          sql: `DROP TABLE hourly_metrics; CREATE VIEW hourly_metrics AS
+                SELECT route, toStartOfHour(at) AS hour, count() AS requests, sum(ms) AS ms_sum, countIf(ms > 500) AS slow FROM request_metrics GROUP BY route, hour`,
+          undo: `DROP VIEW hourly_metrics; CREATE TABLE hourly_metrics ENGINE = MergeTree ORDER BY (route, hour) AS
+                SELECT route, toStartOfHour(at) AS hour, count() AS requests, sum(ms) AS ms_sum, countIf(ms > 500) AS slow FROM request_metrics GROUP BY route, hour`,
+        },
+      ],
+      fine: [
+        {
+          sql: `CREATE OR REPLACE TABLE hourly_metrics ENGINE = SummingMergeTree ORDER BY (route, hour) AS
+                SELECT route, toStartOfHour(at) AS hour, count() AS requests, sum(ms) AS ms_sum, countIf(ms > 500) AS slow FROM request_metrics GROUP BY route, hour`,
+          undo: `CREATE OR REPLACE TABLE hourly_metrics ENGINE = MergeTree ORDER BY (route, hour) AS
+                SELECT route, toStartOfHour(at) AS hour, count() AS requests, sum(ms) AS ms_sum, countIf(ms > 500) AS slow FROM request_metrics GROUP BY route, hour`,
         },
       ],
     },
@@ -182,6 +220,7 @@ export default {
          FROM hourly_metrics WHERE route = 'главная' AND hour >= '2029-09-05' GROUP BY day ORDER BY day`,
         `SELECT toDate(at) AS day, round(avg(ms), 1), round(100 * countIf(ms > 500) / count(), 2)
          FROM request_metrics WHERE route = 'главная' AND at >= '2029-09-05' GROUP BY day ORDER BY day`,
+        swap(["\nORDER BY day", ""]),
       ],
     },
     {
@@ -202,6 +241,9 @@ export default {
       wrong: [
         `SELECT hour, round(100 * slow / requests, 2) AS share FROM hourly_metrics WHERE route = 'главная' ORDER BY share DESC LIMIT 1`,
         `SELECT min(hour), 5.94 FROM hourly_metrics WHERE route = 'главная' AND slow > 50`,
+      ],
+      right: [
+        `SELECT min(hour), argMin(round(100 * slow / requests, 2), hour) FROM hourly_metrics WHERE route = 'главная' AND slow > requests * 0.01`,
       ],
     },
   ],

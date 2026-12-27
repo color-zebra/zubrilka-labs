@@ -1,4 +1,5 @@
 import { examinedDocs } from "../../cli/mongo.mjs";
+import { swap } from "../probes.mjs";
 
 const BOAT = `SELECT id, title FROM apartments WHERE details @> '{"boat": true}' ORDER BY id`;
 const REVIEW = { booking: 1784900, rating: 4, text: "Тихо и чисто" };
@@ -22,9 +23,17 @@ export default {
       wrong: [
         "db.apartments.find({ city: 'Сочи', pets: true, amenities: { $in: ['кондиционер', 'парковка'] }, price: { $lte: 3000 } }, { _id: 0, title: 1, price: 1 }).sort({ price: 1, _id: 1 }).limit(5)",
         "db.apartments.find({ city: 'Сочи', pets: true, amenities: { $all: ['кондиционер', 'парковка'] }, price: { $lte: 3000 } }, { title: 1, price: 1 }).sort({ price: 1, _id: 1 }).limit(5)",
+        swap(["$lte", "$lt"]),
       ],
       right: [
         "db.apartments.find({ city: 'Сочи', pets: true, $and: [{ amenities: 'парковка' }, { amenities: 'кондиционер' }], price: { $lte: 3000 } }, { title: 1, price: 1, _id: 0 }).sort({ price: 1, _id: 1 }).limit(5)",
+        `db.apartments.aggregate([
+  { $match: { city: 'Сочи', pets: true, amenities: { $all: ['кондиционер', 'парковка'] }, price: { $lte: 3000 } } },
+  { $sort: { price: 1, _id: 1 } }, { $limit: 5 }, { $project: { _id: 0, title: 1, price: 1 } }
+])`,
+      ],
+      variants: [
+        { what: "все квартиры Сочи станут стоить ровно 3000", change: (db) => db.collection("apartments").updateMany({ city: "Сочи" }, { $set: { price: 3000 } }) },
       ],
     },
     {
@@ -38,6 +47,22 @@ export default {
         if (examined > found) return [`Ради ${found} квартир просмотрено документов: ${examined}.`];
         return sorts ? ["Квартиры хозяина находятся сразу, но сортирует их база всё ещё сама."] : [];
       },
+      fine: [
+        {
+          sql: `db.apartments.dropIndex('host.id_1_rating.count_-1')
+db.apartments.createIndex({ 'host.id': 1, 'rating.count': 1 })`,
+          undo: `db.apartments.dropIndex('host.id_1_rating.count_1')
+db.apartments.createIndex({ 'host.id': 1, 'rating.count': -1 })`,
+        },
+      ],
+      spoiled: [
+        {
+          sql: `db.apartments.dropIndex('host.id_1_rating.count_-1')
+db.apartments.createIndex({ 'host.id': 1 })`,
+          undo: `db.apartments.dropIndex('host.id_1')
+db.apartments.createIndex({ 'host.id': 1, 'rating.count': -1 })`,
+        },
+      ],
     },
     {
       kind: "mongo",
@@ -58,6 +83,11 @@ export default {
       wrong: [
         `db.apartments.updateOne({ _id: 20 }, { $push: { reviews: { $each: [{ booking: 1784900, rating: 4, text: 'Тихо и чисто' }], $slice: -3 } }, $inc: { 'rating.count': 1 } })`,
         `db.apartments.updateOne({ _id: 20, 'reviews.booking': { $ne: 1784900 } }, { $push: { reviews: { booking: 1784900, rating: 4, text: 'Тихо и чисто' } }, $inc: { 'rating.count': 1 } })`,
+        swap(["$slice: -3", "$slice: 3"]),
+      ],
+      right: [
+        `db.apartments.findOneAndUpdate({ _id: 20, reviews: { $not: { $elemMatch: { booking: 1784900 } } } },
+  { $push: { reviews: { $each: [{ booking: 1784900, rating: 4, text: 'Тихо и чисто' }], $slice: -3 } }, $inc: { 'rating.count': 1 } })`,
       ],
     },
     {
@@ -91,6 +121,9 @@ export default {
         "db.apartments.aggregate([{ $match: { city: 'Казань' } }, { $unwind: '$amenities' }, { $group: { _id: '$amenities', apartments: { $sum: 1 }, price: { $max: '$price' } } }, { $sort: { apartments: -1 } }])",
         "db.apartments.aggregate([{ $match: { city: 'Казань', 'rating.count': { $gte: 10 } } }, { $group: { _id: '$amenities', apartments: { $sum: 1 }, price: { $max: '$price' } } }, { $sort: { apartments: -1 } }])",
       ],
+      right: [
+        swap(["{ $sum: 1 }", "{ $count: {} }"], ["{ apartments: -1 }", "{ apartments: -1, _id: 1 }"]),
+      ],
     },
     {
       kind: "mongo",
@@ -108,6 +141,9 @@ export default {
       wrong: [
         "db.forms.updateOne({ _id: 'vet' }, { $push: { questions: { type: 'photo', text: 'Снимок ветпаспорта', maxFiles: 2 } }, $inc: { version: 1 } })",
         "db.forms.updateOne({ _id: 'vet', version: 7 }, { $push: { questions: { type: 'photo', text: 'Снимок ветпаспорта', maxFiles: 2 } } })",
+      ],
+      right: [
+        swap(["$inc: { version: 1 }", "$set: { version: 8 }"]),
       ],
     },
     {
@@ -133,6 +169,16 @@ export default {
       plans: [{ what: "квартиры с лодкой", sql: BOAT, pages: 100 }],
       spoiled: [
         { sql: `UPDATE apartments SET details = '{"pier": "true", "boat": "true"}' WHERE id = 4`, undo: `UPDATE apartments SET details = '{"pier": true, "boat": true}' WHERE id = 4` },
+      ],
+      fine: [
+        {
+          sql: `DROP INDEX apartments_details_idx; CREATE INDEX other_idx ON apartments USING gin (details jsonb_path_ops)`,
+          undo: `DROP INDEX other_idx; CREATE INDEX apartments_details_idx ON apartments USING gin (details)`,
+        },
+        {
+          sql: `DROP INDEX apartments_details_idx; CREATE INDEX other_idx ON apartments USING gin (details) WHERE details @> '{"boat": true}'`,
+          undo: `DROP INDEX other_idx; CREATE INDEX apartments_details_idx ON apartments USING gin (details)`,
+        },
       ],
     },
   ],

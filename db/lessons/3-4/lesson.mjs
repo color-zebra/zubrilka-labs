@@ -1,5 +1,6 @@
 import { runQuery, withDb, WORK_DB } from "../../cli/db.mjs";
 import { request } from "../../cli/http.mjs";
+import { swap } from "../probes.mjs";
 
 const SAME_WORDS = (weight, text) => `strip(ts_filter(search, '{${weight}}')) IS DISTINCT FROM strip(setweight(to_tsvector('russian', ${text}), '${weight}'))`;
 const NEW_HOME = `INSERT INTO apartments (id, owner_id, title, address, rooms, area, price_per_night, city_id, published_on, description)
@@ -49,10 +50,10 @@ export default {
          WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'apartments' AND column_name = 'search' AND udt_name = 'tsvector')`,
         `SELECT 'Столбец search есть, но база не заполняет его сама: поправят описание — он устареет.'
          FROM information_schema.columns WHERE table_name = 'apartments' AND column_name = 'search' AND is_generated <> 'ALWAYS'`,
-        `SELECT 'Квартира ' || min(id) || ' без описания, и слов её названия в search нет.' FROM apartments
-         WHERE description IS NULL AND ${SAME_WORDS("a", "title")} HAVING count(*) > 0`,
-        `SELECT 'У квартиры ' || min(id) || ' слова названия должны стоять с весом A, а стоит: ' || min(search::text) || '.' FROM apartments
-         WHERE id IN (4, 9) AND ${SAME_WORDS("a", "title")} HAVING count(*) > 0`,
+        `SELECT 'Квартира ' || min(id) || ' без описания, и столбец search у неё пуст: в поиске её не будет.' FROM apartments
+         WHERE description IS NULL AND search IS NULL HAVING count(*) > 0`,
+        `SELECT 'У квартиры ' || id || ' слова названия должны стоять с весом A, а стоит: ' || search || '.' FROM apartments
+         WHERE (id IN (4, 9) OR description IS NULL) AND ${SAME_WORDS("a", "title")} ORDER BY id LIMIT 1`,
         `SELECT 'У квартиры ' || min(id) || ' слова описания должны стоять с весом B.' FROM apartments
          WHERE id IN (4, 9) AND ${SAME_WORDS("b", "coalesce(description, '')")} HAVING count(*) > 0`,
         `SELECT 'У квартиры ' || min(id) || ' слова адреса должны стоять с весом C.' FROM apartments
@@ -70,6 +71,28 @@ export default {
                    setweight(to_tsvector('russian', coalesce(description, '')), 'B') || setweight(to_tsvector('russian', address), 'C')) STORED;
                  CREATE INDEX ON apartments USING gin (search)`,
         },
+        {
+          sql: `ALTER TABLE apartments DROP COLUMN search;
+                ALTER TABLE apartments ADD COLUMN search tsvector GENERATED ALWAYS AS (setweight(to_tsvector('russian', title), 'B') ||
+                  setweight(to_tsvector('russian', coalesce(description, '')), 'A') || setweight(to_tsvector('russian', address), 'C')) STORED;
+                CREATE INDEX ON apartments USING gin (search)`,
+          undo: `ALTER TABLE apartments DROP COLUMN search;
+                ALTER TABLE apartments ADD COLUMN search tsvector GENERATED ALWAYS AS (setweight(to_tsvector('russian', title), 'A') ||
+                  setweight(to_tsvector('russian', coalesce(description, '')), 'B') || setweight(to_tsvector('russian', address), 'C')) STORED;
+                CREATE INDEX ON apartments USING gin (search)`,
+        },
+      ],
+      fine: [
+        {
+          sql: `ALTER TABLE apartments DROP COLUMN search;
+                ALTER TABLE apartments ADD COLUMN search tsvector GENERATED ALWAYS AS (setweight(to_tsvector('russian', title), 'A') ||
+                  coalesce(setweight(to_tsvector('russian', description), 'B'), '') || setweight(to_tsvector('russian', address), 'C')) STORED;
+                CREATE INDEX ON apartments USING gin (search)`,
+          undo: `ALTER TABLE apartments DROP COLUMN search;
+                ALTER TABLE apartments ADD COLUMN search tsvector GENERATED ALWAYS AS (setweight(to_tsvector('russian', title), 'A') ||
+                  setweight(to_tsvector('russian', coalesce(description, '')), 'B') || setweight(to_tsvector('russian', address), 'C')) STORED;
+                CREATE INDEX ON apartments USING gin (search)`,
+        },
       ],
     },
     {
@@ -84,6 +107,7 @@ export default {
       variants: [{ what: "озеро и камин есть в названии, а описания нет", sql: NEW_HOME }],
       right: [
         "SELECT id, title FROM apartments WHERE search @@ to_tsquery('russian', 'камин & озеро & !мансарда') ORDER BY id",
+        `SELECT id, title FROM apartments WHERE search @@ plainto_tsquery('russian', 'камин озеро') AND NOT search @@ plainto_tsquery('russian', 'мансарда') ORDER BY id`,
       ],
       wrong: [
         "SELECT id, title FROM apartments WHERE (title || ' ' || description) ILIKE '%камин%' AND (title || ' ' || description) ILIKE '%озер%' AND title NOT ILIKE '%мансард%' ORDER BY id",
@@ -125,7 +149,25 @@ export default {
           undo: `DROP TABLE words; CREATE TABLE words AS SELECT word FROM ts_stat($$ SELECT to_tsvector('simple', coalesce(description, '')) FROM apartments $$)`,
         },
       ],
+      fine: [
+        {
+          sql: `DROP TABLE words; CREATE TABLE words AS SELECT DISTINCT word FROM apartments, unnest(tsvector_to_array(to_tsvector('simple', description))) AS word`,
+          undo: `DROP TABLE words; CREATE TABLE words AS SELECT word FROM ts_stat($$ SELECT to_tsvector('simple', coalesce(description, '')) FROM apartments $$)`,
+        },
+      ],
     },
-    { kind: "server", file: "search.ts", needs: 4, probe: probeSearch },
+    {
+      kind: "server",
+      file: "search.ts",
+      needs: 4,
+      probe: probeSearch,
+      right: [
+        swap(["similarity(word, $1) DESC", "word <-> $1"]),
+      ],
+      wrong: [
+        swap(["       AND published_on IS NOT NULL\n", ""]),
+        swap(["     WHERE word % $1\n", ""]),
+      ],
+    },
   ],
 };

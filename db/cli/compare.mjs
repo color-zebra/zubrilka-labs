@@ -24,6 +24,7 @@ export function plural(n, one, few, many) {
   return last > 1 && last < 5 ? `${n} ${few}` : `${n} ${many}`;
 }
 const rowsText = (n) => plural(n, "строка", "строки", "строк");
+const columnsText = (n) => plural(n, "столбец", "столбца", "столбцов");
 
 /** Чего в первом списке больше, чем во втором, — с учётом повторов. */
 function subtract(from, other) {
@@ -42,8 +43,25 @@ function show(title, keys) {
   return [`  ${title}:`, ...lines];
 }
 
-/** null — результаты совпали, иначе строки с объяснением. Имена столбцов не важны, их порядок важен. */
-export function explainDifference(mine, expected, { ordered = false } = {}) {
+/** Те же значения в тех же строках, только столбцы переставлены. */
+const sameButShuffled = (mine, expected) => {
+  const cells = (result) =>
+    result.rows.map((row) => JSON.stringify(row.map((value, i) => String(normalize(value, result.fields[i].dataTypeID))).sort()));
+  const [left, right] = [cells(mine), cells(expected)];
+  return left.length > 0 && left.length === right.length && subtract(left, right).length === 0;
+};
+
+/** Задание просит порядок, а ORDER BY в запросе нет: строки легли как надо случайно. */
+export const forgotOrder = ({ ordered }, answer) =>
+  ordered && !/\border\s+by\b/i.test(answer.replace(/\/\*[\s\S]*?\*\/|--.*$/gm, ""))
+    ? ["  Строки верные и стоят по порядку, но случайно: порядок обещает только ORDER BY, а его в запросе нет."]
+    : null;
+
+/**
+ * null — результаты совпали, иначе строки с объяснением. Имена столбцов не важны, их порядок важен.
+ * columns — сравниваем устройство таблицы: каждая строка ответа описывает столбец.
+ */
+export function explainDifference(mine, expected, { ordered = false, columns = false } = {}) {
   if (!mine) return ["  Запрос ничего не вернул: в файле нужен SELECT."];
   if (mine.fields.length !== expected.fields.length) {
     return [
@@ -61,10 +79,14 @@ export function explainDifference(mine, expected, { ordered = false } = {}) {
     }
     return null;
   }
+  if (!columns && mine.fields.length > 1 && sameButShuffled(mine, expected)) {
+    return [`  Значения верные, но столбцы стоят в другом порядке. Нужно так: ${expected.fields.map((field) => field.name).join(", ")}.`];
+  }
+  const same = columns ? "Число столбцов верное" : "Число строк верное";
   return [
     mineKeys.length === expectedKeys.length
-      ? `  Число строк верное (${mineKeys.length}), но содержимое отличается.`
-      : `  У вас ${rowsText(mineKeys.length)}, ожидалось ${expectedKeys.length}.`,
+      ? `  ${same} (${mineKeys.length}), но ${columns ? "сами столбцы отличаются" : "содержимое отличается"}.`
+      : `  У вас ${(columns ? columnsText : rowsText)(mineKeys.length)}, ожидалось ${expectedKeys.length}.`,
     ...(missing.length ? show("Не хватает", missing) : []),
     ...(extra.length ? show("Лишнее", extra) : []),
   ];

@@ -1,3 +1,5 @@
+import { swap } from "../probes.mjs";
+
 const indexOn = (table, column) => `
   SELECT 'Нет индекса, который начинается со столбца ${column} таблицы ${table}.'
   WHERE NOT EXISTS (
@@ -38,11 +40,23 @@ export default {
       wrong: [
         "SELECT count(*), sum(amount) FROM payments WHERE paid_at >= '2029-09-09' AND paid_at < '2029-09-10'",
         "SELECT count(*), sum(amount) FROM payments WHERE (paid_at AT TIME ZONE 'Europe/Moscow')::date = '2029-09-09'",
+        `SELECT count(*), sum(amount) FROM payments WHERE paid_at BETWEEN '2029-09-09 00:00+03' AND '2029-09-09 23:59:59+03'`,
+        `SELECT count(*), sum(amount) FROM payments WHERE paid_at BETWEEN '2029-09-09 00:00+03' AND '2029-09-10 00:00+03'`,
       ],
       right: [
         `SELECT count(*), sum(amount) FROM payments
          WHERE paid_at >= timestamp '2029-09-09' AT TIME ZONE 'Europe/Moscow'
            AND paid_at < timestamp '2029-09-10' AT TIME ZONE 'Europe/Moscow'`,
+      ],
+      variants: [
+        {
+          what: "платёж пройдёт за полсекунды до полуночи",
+          sql: "INSERT INTO payments (id, booking_id, amount, paid_at) VALUES (999000001, 1, 500, '2029-09-09 23:59:59.5+03')",
+        },
+        {
+          what: "платёж пройдёт ровно в полночь, уже 10 сентября",
+          sql: "INSERT INTO payments (id, booking_id, amount, paid_at) VALUES (999000002, 1, 500, '2029-09-10 00:00+03')",
+        },
       ],
     },
     {
@@ -63,6 +77,9 @@ export default {
          JOIN payments p ON p.booking_id = b.id
          WHERE a.owner_id = 2 AND b.check_in >= '2029-06-01' AND b.check_in <= '2029-09-01'
          GROUP BY a.id ORDER BY 3 DESC, 1`,
+      ],
+      right: [
+        swap(["AND b.check_in >= '2029-06-01'\n  AND b.check_in < '2029-09-01'", "AND b.check_in BETWEEN '2029-06-01' AND '2029-08-31'"]),
       ],
     },
     {
