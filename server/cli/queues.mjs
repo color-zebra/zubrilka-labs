@@ -1,5 +1,5 @@
 // Общее для проверок третьего практикума: возвраты, задания, исполнители и книга банка.
-import { query } from "./db.mjs";
+import { connect, query } from "./db.mjs";
 import { rub, whileFailing } from "./design.mjs";
 import { get, keeper, neighbors, post } from "./http.mjs";
 import { until } from "./measure.mjs";
@@ -24,8 +24,8 @@ export const refundsOf = (id) => query("SELECT * FROM refunds WHERE booking_id =
 export const jobs = () => query("SELECT * FROM jobs ORDER BY id");
 
 /** Возврат прямо в базе, мимо сервера: квартиру приняли, задание записано. Так задание проверяется само, без прошлых. */
-export async function putRefund(id, withheld = 0) {
-  const [row] = await query(
+export async function putRefund(id, withheld = 0, run = query) {
+  const [row] = await run(
     `WITH b AS (UPDATE bookings SET checked_out_at = now(), withheld = $2 WHERE id = $1 RETURNING id, deposit, payment),
           r AS (INSERT INTO refunds (booking_id, amount) SELECT id, deposit - $2 FROM b RETURNING id, amount),
           j AS (INSERT INTO jobs (kind, payload) SELECT 'refund', jsonb_build_object('refundId', id) FROM r RETURNING id)
@@ -56,3 +56,56 @@ export const setWorkers = async (count) => {
   return until(async () => (await keeper("GET /workers")).filter(({ state }) => state === "running").length === count, 15_000);
 };
 export const worker = (what, n) => keeper(`POST /workers/${what}?n=${n}`);
+
+/** Соединения исполнителей с базой, у которых открыта транзакция. */
+export const openTransactions = async () =>
+  (await query("SELECT count(*)::integer AS n FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'worker' AND xact_start IS NOT NULL"))[0].n;
+
+const waitingForLock = async () =>
+  (await query("SELECT count(*)::integer AS n FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'worker' AND wait_event_type = 'Lock'"))[0].n;
+
+/**
+ * Таблица, которая пожила: через неё прошли тысячи заданий, их убрали, и статистика помнит её пустой. На такой база
+ * выполняет запросы другим способом, и запрос, верный на новой таблице, берёт лишнее.
+ */
+export async function ageJobs() {
+  await query("ALTER TABLE jobs SET (autovacuum_enabled = false)");
+  await query("INSERT INTO jobs (kind, payload, state) SELECT 'refund', '{\"refundId\": 0}', 'done' FROM generate_series(1, 2000)");
+  await query("DELETE FROM jobs");
+  await query("ANALYZE jobs");
+}
+
+/** Возвраты, которые исполнители увидят в один миг: таблица заперта, пока каждый не упрётся в замок. */
+export async function burst(ids, workers) {
+  const db = await connect();
+  try {
+    await db.query("BEGIN");
+    await db.query("LOCK TABLE jobs IN ACCESS EXCLUSIVE MODE");
+    await until(async () => (await waitingForLock()) >= workers, 5000, 20);
+    const refunds = [];
+    for (const id of ids) refunds.push(await putRefund(id, 0, async (sql, values) => (await db.query(sql, values)).rows));
+    await db.query("COMMIT");
+    return refunds;
+  } finally {
+    await db.end();
+  }
+}
+
+/**
+ * Пока исполнитель собирается отметить задание, его берёт другой: work заставляет первого писать, строка в это время заперта,
+ * а в ней уже новый номер взятия.
+ */
+export async function takeAway(jobId, work) {
+  const db = await connect();
+  try {
+    await db.query("BEGIN");
+    await db.query("UPDATE jobs SET take_no = take_no + 1, taken_until = clock_timestamp() + interval '1 minute' WHERE id = $1", [jobId]);
+    await work();
+    await until(async () => (await waitingForLock()) > 0, 1500, 20);
+    // Дать подойти к замку и самой записи, а не только продлению.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    await db.query("COMMIT");
+  } finally {
+    await db.end();
+  }
+}

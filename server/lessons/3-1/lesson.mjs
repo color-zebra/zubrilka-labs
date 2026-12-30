@@ -38,7 +38,7 @@ export default {
       async probe() {
         await setBank({ mode: "молчит" });
         const quick = await checkout(7, 0, { timeout: 8000 });
-        if (!ok(quick) || quick.ms > limit(1000)) return [`  Банк молчит. Хозяин нажимает «квартиру принял» и получает ${answer(quick)} через ${(quick.ms / 1000).toFixed(1)} с. Ждать банк он не должен.`];
+        if (!ok(quick) || quick.ms > limit(1000)) return [`  Банк молчит. Хозяин нажимает «квартиру принял» и получает ${answer(quick)} через ${(quick.ms / 1000).toFixed(1).replace(".", ",")} с. Ждать банк он не должен.`];
         const [refund] = await refundsOf(7);
         if (!refund) return ["  Хозяин принял квартиру 7, а строки в таблице refunds нет: возвращать нечего."];
         if (refund.amount !== 5000) return [`  Залог по брони 7 — 5 000 ₽, ничего не удержали, а в таблице refunds записано ${rub(refund.amount)}.`];

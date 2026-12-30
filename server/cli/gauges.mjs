@@ -1,6 +1,6 @@
 // Приборы третьего практикума: таблица заданий, книга банка и исполнители.
 import { query } from "./db.mjs";
-import { keeper, neighbors } from "./http.mjs";
+import { get, keeper, neighbors, post } from "./http.mjs";
 import { until } from "./measure.mjs";
 import { NO_SERVER, Stop } from "./world.mjs";
 
@@ -11,6 +11,20 @@ const ago = (ms) => (ms < 90_000 ? `${Math.max(0, Math.round(ms / 1000))} с` : 
 function table(rows) {
   const widths = rows[0].map((_, i) => Math.max(...rows.map((row) => String(row[i]).length)));
   for (const row of rows) console.log(`  ${row.map((cell, i) => String(cell).padEnd(widths[i])).join("  ").trimEnd()}`);
+}
+
+const times = (n) => `${n} ${n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? "раза" : "раз"}`;
+const seconds = (ms) => (ms / 1000).toFixed(1).replace(".", ",");
+const PAGE = { held: "залог у нас", returning: "возвращаем", returned: "вернули", kept: "удержали весь" };
+
+/** Хозяин нажал «квартиру принял»: сколько он ждал и что после этого видит гость. */
+export async function checkOut(id, withhold = "0") {
+  if (!/^\d+$/.test(id ?? "") || !/^\d+$/.test(withhold)) throw new Stop("Назовите бронь, от 1 до 400: lab checkout 7. Удержать тысячу за поломку: lab checkout 7 1000");
+  const { status, body, ms, error } = await post(`/bookings/${id}/checkout`, { withhold: Number(withhold) }, { timeout: 30_000 });
+  if (status === 0) throw new Stop(`Сервер не ответил: ${error}. Журнал: docker compose logs server`);
+  console.log(`Хозяин ждал ${seconds(ms)} с. Ответ сервера: ${status} ${JSON.stringify(body)}`);
+  const page = (await get(`/bookings/${id}/deposit`)).body;
+  if (PAGE[page?.status]) console.log(`Гость видит: ${PAGE[page.status]}, ${rub(page.amount)} ₽.`);
 }
 
 const STATES = { waiting: "ждёт", done: "сделано", review: "на разборе", dropped: "решили не делать" };
@@ -42,6 +56,7 @@ export async function showJobs() {
 
 const MODES = {
   отвечает: "отвечает как обычно",
+  медлит: "отвечает через четыре секунды",
   молчит: "берёт трубку и молчит, денег не отдаёт",
   отказывает: "отвечает ошибкой 500",
   поздно: "деньги отдаёт сразу, а ответить не успевает",
@@ -50,11 +65,11 @@ const MODES = {
 export async function bank(mode) {
   if (mode) {
     if (!MODES[mode]) throw new Stop(`Как работать банку? Например: lab bank молчит. Варианты: ${Object.keys(MODES).join(", ")}.`);
-    await neighbors("ledger", { mode });
+    await neighbors("ledger", mode === "медлит" ? { mode: "отвечает", delay: 4000 } : { mode, delay: 100 });
     return console.log(`Банк теперь ${MODES[mode]}.`);
   }
-  const { mode: now, calls, entries } = await neighbors("ledger");
-  console.log(`Банк ${MODES[now]}. Звонков: ${calls.length}, вернул деньги: ${entries.length} раз, всего ${rub(entries.reduce((sum, { amount }) => sum + amount, 0))} ₽.`);
+  const { mode: now, delay, calls, entries } = await neighbors("ledger");
+  console.log(`Банк ${MODES[delay > 1000 ? "медлит" : now]}. Звонков: ${calls.length}, отдал деньги ${times(entries.length)}, всего ${rub(entries.reduce((sum, { amount }) => sum + amount, 0))} ₽.`);
   if (calls.length === 0) return;
   const done = (call) => (call.ended ? (typeof call.status === "number" ? `ответил ${call.status}` : "не дождались ответа") : "ещё на линии");
   const paid = (call) => entries.some(({ payment, at }) => payment === call.payment && at >= call.at && (!call.ended || at <= call.ended));
@@ -81,11 +96,13 @@ export async function workers(what, number) {
     const result = await keeper(`POST /workers/${DO[what]}?n=${n}`);
     if (!result) throw new Stop("Такого исполнителя нет. Посмотреть, какие есть: lab workers");
     if (what === "остановить") {
-      console.log(`Исполнителю ${n} послан SIGTERM. Он ушёл через ${(result.ms / 1000).toFixed(1)} с, код выхода ${result.code}.`);
+      console.log(`Исполнителю ${n} послан SIGTERM. Он ушёл через ${seconds(result.ms)} с, код выхода ${result.code}.`);
       if (result.killed) console.log("Сам он не ушёл: через 10 секунд его убили силой.");
     }
   }
   const list = await keeper("GET /workers");
   console.log(list.length ? list.map(({ n, state }) => `Исполнитель ${n}: ${NAMES[state]}`).join("\n") : "Исполнителей нет.");
+  const open = await query("SELECT extract(epoch FROM clock_timestamp() - xact_start) * 1000 AS ms FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'worker' AND xact_start < clock_timestamp() - interval '0.3 seconds' ORDER BY 1 DESC");
+  if (open.length) console.log(`Открытых транзакций у исполнителей: ${open.length}. Самая долгая — ${seconds(open[0].ms)} с.`);
   if (list.some(({ state }) => state === "gone")) console.log("Вернуть всех на место: lab workers " + list.length);
 }
