@@ -14,12 +14,14 @@ const chat = (more, options) => ({ model: SMALL, stream: false, think: false, me
 
 export async function real() {
   const fake = await startFake();
-  fake.chat = ({ format }) => (format ? { json: { floor: null, pets: "unknown" } } : { text: "Привет!" });
+  fake.chat = ({ format, tools }) => (tools ? { calls: [["weather", { city: "Казань" }]] } : format ? { json: { floor: null, pets: "unknown" } } : { text: "Привет!" });
   const long_ = { messages: [{ role: "system", content: "Отвечай по-русски." }, { role: "user", content: long }] };
+  const weather = { type: "function", function: { name: "weather", description: "Показывает погоду в городе.", parameters: { type: "object", properties: { city: { type: "string" } }, required: ["city"] } } };
   const cases = [
     ["длинный вопрос молча обрезан до размера окна", "/api/chat", chat(long_, { num_ctx: 512, num_predict: 5 }), ({ status, body }) => [status, body.prompt_eval_count]],
     ["длинный вопрос с запретом обрезки — ошибка", "/api/chat", chat({ ...long_, truncate: false }, { num_ctx: 512 }), ({ status, body }) => [status, body.error?.includes("context length")]],
     ["ответ по схеме: все поля на месте, null разрешён", "/api/chat", chat({ format: schema }), ({ status, body }) => [status, Object.keys(JSON.parse(body.message.content)).join()]],
+    ["вызов инструмента приходит в tool_calls, аргументы — объектом", "/api/chat", chat({ tools: [weather], messages: [{ role: "user", content: "Какая погода в Казани? Вызови инструмент weather." }] }), ({ status, body }) => [status, body.message.tool_calls?.[0].function.name, typeof body.message.tool_calls?.[0].function.arguments]],
   ];
   let ok = true;
   const say = (good, what, details = "") => (console.log(`${good ? "OK  " : "ПЛОХО"} ${what}${details}`), (ok &&= good));

@@ -33,7 +33,7 @@ const RULES = {
 
 /** Договоры, похожие друг на друга как две капли воды: различаются номером, именем и числами. */
 const contract = (number, tenant, name, deposit) => ({ number, tenant, text: `Договор № ${number}. Жилец — ${name}. Плата — ${deposit} ₽ в месяц, залог — ${deposit} ₽. С животными нельзя.` });
-const strangers = Array.from({ length: 40 }, (_, i) => contract(2000 + i, `guest-${i}`, `Сосед ${i}`, 30_000 + i * 100));
+const strangers = Array.from({ length: 120 }, (_, i) => contract(2000 + i, `guest-${i}`, `Сосед ${i}`, 30_000 + i * 100));
 
 export default {
   title: "Помощник нашёл не то",
@@ -207,7 +207,11 @@ export default {
           if (status !== 200) return [`Спрашивает ${name}. Сервер ответил кодом ${status}.`];
           const leak = foreign(prompt, own);
           if (leak) return [`Спрашивает ${name}. В промпт, который ушёл в модель, попал чужой договор № ${leak[1]}, жилец — ${leak[2]}.`];
-          if (own && !prompt.includes(`Договор № ${own}`)) return [`Спрашивает ${name}. Чужих договоров в промпте нет, но и своего, № ${own}, нет. Так бывает, если отсеивать уже после того, как выбраны три лучших: их места заняли чужие.`];
+          if (own && !prompt.includes(`Договор № ${own}`)) {
+            const { body: found } = await get(`/search?q=${encodeURIComponent(question)}`, { headers: { authorization: `Bearer ${key}` } });
+            return [`Спрашивает ${name}. Чужих договоров в промпте нет, но и своего, № ${own}, нет.`,
+              found.length < 3 ? `Поиск вернул кусков: ${found.length}, а просили три. Так бывает, если отсеивать уже после выбора лучших: их места заняли чужие.` : "Три куска поиск вернул, и все они общие. Проверьте условие: у своего договора owner равен user.id."];
+          }
         }
         const { prompt } = await sent("Дверь подъезда открывается кодом из приложения, где лежат ключи от квартиры?", "key-lida");
         if (!prompt.includes("ключи от квартиры лежат в ячейке у лифта")) return ["Вопрос был об общих правилах, а нужный раздел в модель не попал. Общие правила должны быть видны всем."];
@@ -221,7 +225,9 @@ export default {
       ],
       wrong: [
         swap(["    .filter((piece) => piece.owner === null || piece.owner === user.id)\n    .map", "    .map"], [".slice(0, limit)", ".slice(0, limit)\n    .filter((piece) => piece.owner === null || piece.owner === user.id)"]),
+        swap(["    .filter((piece) => piece.owner === null || piece.owner === user.id)\n    .map", "    .map"], [".slice(0, limit)", ".slice(0, 50)\n    .filter((piece) => piece.owner === null || piece.owner === user.id)\n    .slice(0, limit)"]),
         swap(["piece.owner === null || piece.owner === user.id", "piece.owner === null"]),
+        swap(["piece.owner === user.id", "piece.owner === user.name"]),
         swap(["piece.owner === null || piece.owner === user.id", "piece.owner === user.id"]),
         swap(["piece.owner === null || piece.owner === user.id", "piece.owner === null || user.id !== 'guest'"]),
         swap(["piece.owner === null || piece.owner === user.id", "piece.owner === null || piece.text.includes(user.name.split(' ')[0]) || user.id === 'guest'"]),
