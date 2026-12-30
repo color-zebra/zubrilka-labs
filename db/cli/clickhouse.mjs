@@ -54,14 +54,21 @@ export const runClickHouseFile = (sql) =>
     }
   });
 
-/** Копии таблиц в отдельной базе: устроены как у ученика, строки — только по условию. Работа ученика не меняется. */
-async function onCopy(client, copy, work) {
+/** Копии таблиц в отдельной базе: устроены как у ученика, строки — только по условию. Работа ученика не меняется.
+ *  rest — остальные таблицы видны там же как есть: верный запрос может взять и ту, которой нет в эталоне. */
+async function onCopy(client, copy, work, { rest = false } = {}) {
   await client.command({ query: `DROP DATABASE IF EXISTS ${CHECK_DB} SYNC` });
   try {
     await client.command({ query: `CREATE DATABASE ${CHECK_DB}` });
     for (const [table, condition] of Object.entries(copy)) {
       await client.command({ query: `CREATE TABLE ${CHECK_DB}.${table} AS ${WORK_DB}.${table}` });
       await client.command({ query: `INSERT INTO ${CHECK_DB}.${table} SELECT * FROM ${WORK_DB}.${table} WHERE ${condition}` });
+    }
+    if (rest) {
+      const { rows } = await queryClickHouse(client, `SELECT name FROM system.tables WHERE database = '${WORK_DB}' AND name NOT LIKE '.%'`);
+      for (const [table] of rows.filter(([name]) => !(name in copy))) {
+        await client.command({ query: `CREATE VIEW ${CHECK_DB}.\`${table}\` AS SELECT * FROM ${WORK_DB}.\`${table}\`` });
+      }
     }
     return await withClickHouse(work, CHECK_DB);
   } finally {
@@ -92,22 +99,33 @@ async function checkState(client, task) {
   return problems.length ? problems : null;
 }
 
+/** Известная ошибка: ответ совпал с ответом неверного запроса из traps — объясняем именно её. Ловушка — запрос, а не
+ *  записанное число: данные поменяются, а она останется верной. */
+async function explainTrap(client, task, solution, mine) {
+  if (!mine) return null;
+  for (const { sql, say } of task.traps ?? []) {
+    if (!explainDifference(mine, await runFile(client, typeof sql === "function" ? sql(solution) : sql), { ...task, ordered: false })) return say.trim().split("\n").map((line) => `  ${line.trim()}`);
+  }
+  return null;
+}
+
 async function checkQuery(client, task, solution, answer) {
   const compare = async (database) => {
     const expected = await runFile(database, solution);
     const mine = await runFile(database, answer);
-    return { problems: explainDifference(mine, expected, task), read: mine?.read };
+    return { problems: explainDifference(mine, expected, { ...task, secret: Boolean(task.traps) }), read: mine?.read, mine };
   };
-  const { problems, read } = await compare(client);
-  if (problems) return problems;
+  const { problems, read, mine } = await compare(client);
+  if (problems) return (await explainTrap(client, task, solution, mine)) ?? problems;
   if (task.read && read > task.read) {
     return [`  Ответ верный, но запрос прочитал ${plural(read, "строку", "строки", "строк")}, а хватает ${task.read}. ${task.readHint}`];
   }
   for (const { what, sql } of task.variants ?? []) {
     const other = await onCopy(client, task.copy, async (copy) => {
       for (const statement of splitStatements(sql)) await copy.command({ query: statement });
-      return compare(copy);
-    });
+      const result = await compare(copy);
+      return result.problems && task.traps ? { problems: (await explainTrap(copy, task, solution, result.mine)) ?? ["  Проверили на копии, ваши данные не менялись. На копии вышло вот что.", ...result.problems] } : result;
+    }, { rest: Boolean(task.traps) });
     if (other.problems) return [`  На нынешних данных ответ сошёлся, но если ${what}, запрос ошибётся.`, ...other.problems];
   }
   return forgotOrder(task, answer);

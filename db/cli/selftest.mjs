@@ -6,6 +6,7 @@
 // - right и wrong — тексты ответов, верные и неверные, или swap(…) — эталон с заменой. В задании state каждый выполняется на своей копии базы;
 // - fine и spoiled — верные и неверные состояния: { sql, undo }. Для большой базы, которую долго копировать. answer — что
 //   при этом написано в файле ученика.
+// - traps у заданий ClickHouse — { sql, say }: неверный ответ, на который проверка обязана сказать именно say.
 // Гонка — дело случая, поэтому новый вариант прогоняют много раз: selftest 2-5 4 10.
 import { spawnSync } from "node:child_process";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -229,6 +230,14 @@ export async function selftest(only, onlyTask, times = 1) {
           }
         }
       }
+      for (const [i, { sql, say }] of (task.traps ?? []).entries()) {
+        const { problems } = await checkTask(lesson, config, number, writeAnswer(task, "attempt", textOf(sql, text)), TRUST);
+        const flat = (lines) => lines.map((line) => line.trim()).join(" ");
+        const said = problems ?? ["Ответ принят."];
+        report(flat(said).endsWith(flat(say.trim().split("\n"))), `${name}: известная ошибка объяснена (${i + 1})`, said);
+      }
+      // Верный ответ сразу после неверных: проверка ничего за собой не оставляет.
+      if (task.traps) await judge(`${name}: эталон принят после ошибок`, true, () => checkTask(lesson, config, number, solution, TRUST));
       if (task.kind === "server" && (task.right || task.wrong)) await runOnServer(task, text);
       // Другое состояние базы, верное или только похожее на верное: меняем, проверяем, возвращаем.
       for (const [wanted, states] of [[true, task.fine], [false, task.spoiled]]) {

@@ -82,7 +82,9 @@ async function start(lesson) {
   writeBlanks(lesson, config);
   openServerCode(lesson);
   console.log(`База готова к уроку ${lesson} «${config.title}».`);
-  if (config.tasks.some(({ kind }) => kind !== "server")) console.log(`Ваши файлы: workspace/${lesson}. Веб-интерфейс: http://localhost:54380`);
+  // Веб-интерфейс показывает Postgres: уроку, где все запросы к ClickHouse, он ни к чему.
+  const web = config.tasks.every(({ kind }) => kind === "clickhouse") ? "" : " Веб-интерфейс: http://localhost:54380";
+  if (config.tasks.some(({ kind }) => kind !== "server")) console.log(`Ваши файлы: workspace/${lesson}.${web}`);
 }
 
 async function requireOpened(lesson) {
@@ -128,10 +130,10 @@ async function run(lesson, taskArg) {
   if (task.kind === "server") {
     throw new Stop(`Задание ${number} — в коде сервера, workspace/server/src. Сохраните файл и выполните: lab check ${lesson} ${number}`);
   }
+  await requireOpened(lesson);
   const file = answerFile(lesson, config, number);
   const answer = readAnswer(file);
   if (!answer) throw new Stop(`Файл workspace/${lesson}/${answerName(config, number)} пока пустой.`);
-  await requireOpened(lesson);
   if (task.kind === "redis") return runRedis(answer);
   if (task.kind === "mongo") return runMongo(answer);
   if (task.kind === "clickhouse") return runClickHouseFile(answer);

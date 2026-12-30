@@ -37,7 +37,7 @@ function readSteps(lesson) {
   });
 }
 
-/** Шаги для других баз: *.redis, *.clickhouse.sql и *.mongo.mjs. Данные они берут из уже готовой базы Postgres. */
+/** Шаги для других баз: *.redis, *.clickhouse.sql, *.clickhouse.mjs и *.mongo.mjs. Данные они берут из уже готовой базы Postgres. */
 async function applyToStore(database, file, sql) {
   if (file.endsWith(".redis")) {
     return withRedis(async (client) => {
@@ -46,6 +46,7 @@ async function applyToStore(database, file, sql) {
   }
   if (file.endsWith(".clickhouse.sql")) return withClickHouse((client) => runClickHouse(client, sql.replaceAll("{{db}}", database)));
   const { default: apply } = await import(`${STEPS}/${file}`);
+  if (file.endsWith(".clickhouse.mjs")) return withClickHouse((clickhouse) => apply({ clickhouse }));
   return withDb(database, (postgres) => withMongo((mongo) => apply({ postgres, mongo })));
 }
 
@@ -54,7 +55,7 @@ async function applySteps(database, lesson) {
   for (const { file, sql } of readSteps(lesson)) {
     const broken = file.endsWith(".broken.sql");
     try {
-      if (/\.(clickhouse\.sql|mongo\.mjs|redis)$/.test(file)) await applyToStore(database, file, sql);
+      if (/\.(clickhouse\.sql|clickhouse\.mjs|mongo\.mjs|redis)$/.test(file)) await applyToStore(database, file, sql);
       else await withDb(database, (db) => db.query(sql), file.endsWith(".admin.sql") ? ADMIN : undefined);
     } catch (error) {
       if (broken) continue;
@@ -109,7 +110,7 @@ export async function openCheckpoint(lesson, log = () => {}) {
   const template = await ensureTemplate(lesson, log);
   await dropDatabase(WORK_DB);
   for (const name of point.stores) await stores[name].clear();
-  if (point.stores.includes("clickhouse")) log("Переношу данные в ClickHouse: четверть минуты…");
+  if (point.stores.includes("clickhouse")) log("Переношу данные в ClickHouse: обычно полминуты…");
   await withDb("postgres", async (admin) => {
     // Файлы копируются целиком: для большого набора это быстрее и не раздувает журнал.
     await admin.query(`CREATE DATABASE ${WORK_DB} TEMPLATE ${template} STRATEGY FILE_COPY`);

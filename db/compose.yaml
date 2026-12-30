@@ -87,7 +87,7 @@ services:
       retries: 60
 
   clickhouse:
-    profiles: ["3-3", "3-5", selftest]
+    profiles: ["3-3", "3-5", "4-1", "4-2", "4-3", "4-4", "4-5", "4-6", "4-7", selftest]
     image: clickhouse/clickhouse-server:26.8@sha256:c6b206e985659854706fa3b3f2d2c65811f0992401e759b409c569f2ac01715a
     environment:
       CLICKHOUSE_USER: student

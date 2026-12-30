@@ -43,6 +43,33 @@ function show(title, keys) {
   return [`  ${title}:`, ...lines];
 }
 
+/** Где ответ разошёлся с верным, но без верных значений: в задании с одной строкой они и есть ответ. Строки сводим по первым
+ *  столбцам: по скольким нужно, чтобы строки не повторялись. */
+function showMine(mine, expected, missing, extra) {
+  const all = [toKeys(mine), toKeys(expected)].map((keys) => keys.map((key) => JSON.parse(key)));
+  const nameOf = (row, size) => row.slice(0, size).map((value) => value ?? "NULL").join(", ");
+  const size = expected.fields.findIndex((_, i) => all.every((rows) => new Set(rows.map((row) => nameOf(row, i + 1))).size === rows.length)) + 1 || expected.fields.length;
+  const right = new Map(missing.map((key) => JSON.parse(key)).map((row) => [nameOf(row, size), row]));
+  const alone = expected.rows.length === 1 && mine.rows.length === 1;
+  const lines = [];
+  const strange = [];
+  for (const key of extra) {
+    const row = JSON.parse(key);
+    const pair = alone ? JSON.parse(missing[0]) : right.get(nameOf(row, size));
+    if (!pair) {
+      strange.push(key);
+      continue;
+    }
+    right.delete(nameOf(row, size));
+    const wrong = row.flatMap((value, i) => (value === pair[i] ? [] : [`столбец ${i + 1} — у вас ${value ?? "NULL"}`]));
+    lines.push(`  Не сошлось${alone ? "" : ` в строке «${nameOf(row, size)}»`}: ${wrong.join(", ")}.`);
+  }
+  if (lines.length > 3) lines.splice(3, Infinity, `  …и ещё ${rowsText(lines.length - 3)}.`);
+  if (strange.length) lines.push(...show("Таких строк быть не должно", strange));
+  if (right.size && !alone) lines.push(`  Не хватает: ${rowsText(right.size)}.`);
+  return lines;
+}
+
 /** Те же значения в тех же строках, только столбцы переставлены. */
 const sameButShuffled = (mine, expected) => {
   const cells = (result) =>
@@ -60,8 +87,9 @@ export const forgotOrder = ({ ordered }, answer) =>
 /**
  * null — результаты совпали, иначе строки с объяснением. Имена столбцов не важны, их порядок важен.
  * columns — сравниваем устройство таблицы: каждая строка ответа описывает столбец.
+ * secret — не показывать верные значения, только где разошлось.
  */
-export function explainDifference(mine, expected, { ordered = false, columns = false } = {}) {
+export function explainDifference(mine, expected, { ordered = false, columns = false, secret = false } = {}) {
   if (!mine) return ["  Запрос ничего не вернул: в файле нужен SELECT."];
   if (mine.fields.length !== expected.fields.length) {
     return [
@@ -87,7 +115,6 @@ export function explainDifference(mine, expected, { ordered = false, columns = f
     mineKeys.length === expectedKeys.length
       ? `  ${same} (${mineKeys.length}), но ${columns ? "сами столбцы отличаются" : "содержимое отличается"}.`
       : `  У вас ${(columns ? columnsText : rowsText)(mineKeys.length)}, ожидалось ${expectedKeys.length}.`,
-    ...(missing.length ? show("Не хватает", missing) : []),
-    ...(extra.length ? show("Лишнее", extra) : []),
+    ...(secret ? showMine(mine, expected, missing, extra) : [...(missing.length ? show("Не хватает", missing) : []), ...(extra.length ? show("Лишнее", extra) : [])]),
   ];
 }
