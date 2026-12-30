@@ -20,7 +20,7 @@ export default ({ read }) => {
       rows: get("devices").map((r) => [r.device, ...[r.july_3, r.july_8, r.july_10].map((n) => formatPercent(n)), formatCount(r.bookings_10)]),
     },
     lag: {
-      rows: get("lag").map((r) => [formatDay(r.day), formatCount(r.received), formatCount(r.waiting), formatSeconds(r.half), formatSeconds(r.almost_all)]),
+      rows: get("lag").map((r) => [formatDay(r.day), formatCount(r.received), formatCount(r.waiting), formatSeconds(r.almost_all)]),
     },
     reasons: { rows: REASONS.map(([title, column]) => [title, ...reasons.map((r) => formatCount(r[column]))]) },
     hours: { series: { "увидел счётчик": pick("hours", "percent") } },
