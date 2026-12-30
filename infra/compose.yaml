@@ -1,9 +1,11 @@
 name: zubrilka-infra
 
 # Пять машин из одного образа. На четырёх работает настоящий systemd, пятая, laptop, — ваш рабочий ноутбук.
+# Образ собирает laptop, остальные берут готовый: пять одновременных сборок под одним именем мешают друг другу.
 x-machine: &machine
-  build: ./image
   image: ${COMPOSE_PROJECT_NAME:-zubrilka-infra}-machine
+  pull_policy: never
+  depends_on: [laptop]
   restart: unless-stopped
   # systemd раскладывает службы по группам, и ему нужно право писать в свою группу контейнера. Ключ есть в Docker с версии 28.0.
   security_opt: ["writable-cgroups=true"]
