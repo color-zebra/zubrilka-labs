@@ -47,7 +47,9 @@ SELECT form_at AS time, 'form' AS event, browser_id, if(saved, 1 + (seed * 7919)
 
 -- До формы человек ищет и открывает квартиры; последнюю — за несколько секунд или минут до формы.
 INSERT INTO events
-SELECT form_at - toUInt32(8 + pow(roll(seed, 150 + n), 2) * 420 + n * 70), if(n = 0 OR roll(seed, 160 + n) < 0.6, 'view', 'search'), browser_id, if(saved, 1 + (seed * 7919) % 400000, 0), ''
+SELECT form_at - toUInt32(8 + pow(roll(seed, 150 + n), 2) * 420 + n * 70), if(n = 0 OR roll(seed, 160 + n) < 0.6, 'view', 'search') AS kind, browser_id, if(saved, 1 + (seed * 7919) % 400000, 0),
+  -- У открытой квартиры записан её номер.
+  if(kind = 'view', toString(1 + toUInt32(roll(seed, 145 + n) * 8400)), '')
 FROM raw_people ARRAY JOIN range(1 + toUInt32(roll(seed, 151) * 4)) AS n;
 
 INSERT INTO events
@@ -69,14 +71,17 @@ ENGINE = MergeTree ORDER BY browser_id AS
 SELECT browser_id, 'form-one-screen', variant, form_at + 1 + toUInt32(roll(seed, 170) * 2)
 FROM raw_people
 WHERE roll(seed, 171) > 0.006
+  -- Прежняя форма тяжелее, и чуть больше людей уходит, не дождавшись её: на старых телефонах чаще.
+  AND NOT (variant = 'old' AND NOT booked AND roll(seed, 175) < if(age_group = 1, 0.04, 0.01))
   -- Мир, где прежней формы не дождались: старые телефоны грузят её дольше, и люди уходят.
   AND NOT ({world:String} = 'late-show' AND variant = 'old' AND NOT booked AND roll(seed, 172) < if(age_group = 1, 0.75, 0.13));
 
--- Внизу прежней формы есть ссылка «Попробовать новую»: кто нажал, видел обе.
+-- Внизу прежней формы есть ссылка «Попробовать новую»: кто нажал, видел обе. Нажать может только тот, кто дождался прежней.
 INSERT INTO experiments
 SELECT browser_id, 'form-one-screen', 'new', form_at + 20 + toUInt32(roll(seed, 173) * 60)
 FROM raw_people
-WHERE variant = 'old' AND roll(seed, 174) < if({world:String} = 'both', 0.085, 0.007);
+WHERE variant = 'old' AND roll(seed, 174) < if({world:String} = 'both', 0.085, 0.007)
+  AND browser_id IN (SELECT browser_id FROM experiments);
 
 -- Мир, где письмо вело сразу на новую форму: эти люди пришли сверх поделённых пополам.
 INSERT INTO experiments
@@ -99,7 +104,8 @@ WHERE roll(seed, 193) > 0.003
 
 INSERT INTO browsers SELECT browser_id, toDate('2030-05-16'), 2028, 'Mozilla/5.0 (Linux; Android 15) Chrome' FROM experiments WHERE browser_id >= 20000000;
 
--- Роботы: за минуту открывают десятки квартир, иногда и форму. Большинство честно называет себя.
+-- Роботы: за минуту открывают десятки квартир, иногда и форму. Куки они хранят, поэтому номер у робота один.
+-- Большинство честно называет себя.
 CREATE TABLE raw_bots ENGINE = MergeTree ORDER BY n AS
 SELECT number AS n, 15000000 + number * 7 AS browser_id, toDateTime('2030-05-13 00:00:00', 'Europe/Moscow') + toUInt32(roll(number, 200) * 14 * 86400) AS came_at,
   roll(number, 201) < 0.85 AS honest
@@ -108,7 +114,7 @@ INSERT INTO events SELECT came_at + n2 * 2 + toUInt32(roll(n * 100 + n2, 202) * 
 FROM raw_bots ARRAY JOIN range(20) AS n2;
 INSERT INTO experiments SELECT browser_id, 'form-one-screen', if(browser_id % 2 = 0, 'old', 'new'), came_at + 20 FROM raw_bots;
 INSERT INTO browsers SELECT browser_id, toDate(came_at, 'Europe/Moscow'), 2028,
-  if(honest, ['Mozilla/5.0 (compatible; YandexBot/3.0)', 'Mozilla/5.0 (compatible; Googlebot/2.1)', 'Mozilla/5.0 (compatible; AhrefsBot/7.0)'][choose([50, 30, 20], roll(n, 203))], 'Mozilla/5.0 (Linux; Android 15) Chrome')
+  if(honest, ['Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/148.0', 'PriceWatchBot/2.4', 'SiteCheckBot/1.1'][choose([50, 30, 20], roll(n, 203))], 'Mozilla/5.0 (Linux; Android 15) Chrome')
 FROM raw_bots;
 
 DROP TABLE raw_bots; DROP TABLE raw_finish; DROP TABLE raw_steps; DROP TABLE raw_people;

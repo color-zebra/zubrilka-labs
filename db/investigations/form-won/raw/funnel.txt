@@ -19,6 +19,6 @@ GROUP BY variant
 ORDER BY variant DESC;
 
 ┌─variant─┬─opened─┬─shown_count─┬─in_report─┐
-│ old     │  11474 │       11398 │     10365 │
+│ old     │  11474 │       11353 │     10320 │
 │ new     │  11648 │       11568 │     11470 │
 └─────────┴────────┴─────────────┴───────────┘

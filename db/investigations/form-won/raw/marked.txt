@@ -5,7 +5,7 @@ WITH robots AS (
 SELECT
   variant,
   uniqExact(e.browser_id) AS marked,
-  uniqExactIf(e.browser_id, user_agent LIKE '%bot%' OR user_agent LIKE '%Bot%') AS named_robot,
+  uniqExactIf(e.browser_id, user_agent LIKE '%Bot%' OR user_agent LIKE '%Headless%') AS named_robot,
   uniqExactIf(e.browser_id, e.browser_id IN (SELECT browser_id FROM events WHERE event = 'booking')) AS booked
 FROM experiments AS e
 LEFT JOIN browsers AS b ON b.browser_id = e.browser_id

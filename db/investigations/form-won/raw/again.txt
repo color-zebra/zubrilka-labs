@@ -6,11 +6,11 @@ SELECT
   round(100 * bookings / people, 1) AS percent
 FROM experiments AS e
 LEFT JOIN browsers AS b ON b.browser_id = e.browser_id
-WHERE NOT (user_agent LIKE '%bot%' OR user_agent LIKE '%Bot%')
+WHERE NOT (user_agent LIKE '%Bot%' OR user_agent LIKE '%Headless%')
 GROUP BY variant
 ORDER BY variant DESC;
 
 ┌─variant─┬─people─┬─bookings─┬─percent─┐
-│ old     │  11351 │     6533 │    57.6 │
-│ new     │  11596 │     6642 │    57.3 │
+│ old     │  11306 │     6533 │    57.8 │
+│ new     │  11594 │     6642 │    57.3 │
 └─────────┴────────┴──────────┴─────────┘

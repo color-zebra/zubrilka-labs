@@ -12,11 +12,11 @@ const TRAITS = [
 ];
 const number = (n, digits = 1) => n.toFixed(digits).replace(".", ",");
 
-/** Разница долей и её интервал: две стандартные ошибки в каждую сторону, как в курсе. */
+/** Разница долей и её интервал: 1,96 стандартной ошибки в каждую сторону, как в практикуме. */
 function compare(before, after) {
   const [a, b] = [before, after].map((r) => r.bookings / r.people);
   const error = Math.sqrt((a * (1 - a)) / before.people + (b * (1 - b)) / after.people);
-  const [diff, low, high] = [b - a, b - a - 2 * error, b - a + 2 * error].map((x) => number(100 * x));
+  const [diff, low, high] = [b - a, b - a - 1.96 * error, b - a + 1.96 * error].map((x) => number(100 * x));
   return `+${diff} пункта, от ${low} до ${high}`;
 }
 
@@ -25,7 +25,6 @@ export default ({ read }) => {
   const report = get("report");
   const daily = get("daily");
   const lost = get("lost");
-  const both = Object.fromEntries(get("both").map((r) => [r.groups, formatCount(r.browsers)]));
   return {
     report: {
       rows: [
@@ -35,7 +34,7 @@ export default ({ read }) => {
     },
     daily: { series: { "прежняя форма": daily.map((r) => r.old), "новая форма": daily.map((r) => r.new) } },
     phones: { rows: get("phones").map((r) => [r.phone, formatPercent(r.old_percent, 1), formatPercent(r.new_percent, 1)]) },
-    "seen-forms": { rows: [["только прежнюю", both.old], ["только новую", both.new], ["обе", both["new + old"]]] },
+    "seen-forms": { rows: get("both").map((r) => [r.seen, formatCount(r.browsers)]) },
     funnel: {
       rows: get("funnel").map((r) => [FORMS[r.variant], ...[r.opened, r.shown_count, r.in_report].map(formatCount)]),
     },

@@ -1,4 +1,4 @@
--- Один из тех, кто видел прежнюю форму, но не попал в отчёт: все его события за тот день
+-- Один из тех, кто видел прежнюю форму, но не попал в отчёт: все его события
 WITH
   robots AS (
     SELECT browser_id FROM events GROUP BY browser_id, toStartOfMinute(time) HAVING count() >= 5
@@ -15,9 +15,9 @@ WHERE browser_id IN (SELECT browser_id FROM one)
 ORDER BY time;
 
 ┌─moment─────────┬─event───┬─details─┬─browser_id─┐
-│ 13.05 14:21:46 │ view    │         │    5201940 │
-│ 13.05 14:23:43 │ view    │         │    5201940 │
-│ 13.05 14:24:00 │ view    │         │    5201940 │
+│ 13.05 14:21:46 │ view    │ 6170    │    5201940 │
+│ 13.05 14:23:43 │ view    │ 5018    │    5201940 │
+│ 13.05 14:24:00 │ view    │ 7148    │    5201940 │
 │ 13.05 14:26:22 │ form    │ old     │    5201940 │
 │ 13.05 14:26:33 │ step    │ 1       │    5201940 │
 │ 13.05 14:26:44 │ step    │ 2       │    5201940 │

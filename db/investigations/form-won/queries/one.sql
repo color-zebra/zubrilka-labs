@@ -1,4 +1,4 @@
--- Один из тех, кто видел прежнюю форму, но не попал в отчёт: все его события за тот день
+-- Один из тех, кто видел прежнюю форму, но не попал в отчёт: все его события
 WITH
   robots AS (
     SELECT browser_id FROM events GROUP BY browser_id, toStartOfMinute(time) HAVING count() >= 5

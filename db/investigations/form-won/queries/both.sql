@@ -1,10 +1,10 @@
 -- Сколько браузеров видели одну форму и сколько — обе
-SELECT groups, count() AS browsers
+SELECT if(forms = 1, 'одну форму', 'обе формы') AS seen, count() AS browsers
 FROM (
-  SELECT browser_id, arrayStringConcat(arraySort(groupUniqArray(variant)), ' + ') AS groups
+  SELECT browser_id, uniqExact(variant) AS forms
   FROM experiments
   WHERE experiment = 'form-one-screen'
   GROUP BY browser_id
 )
-GROUP BY groups
-ORDER BY browsers DESC;
+GROUP BY forms
+ORDER BY forms;
