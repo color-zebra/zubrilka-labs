@@ -1,0 +1,19 @@
+-- Кого отчёт счёл роботом: видели форму и сделали пять событий за одну минуту
+WITH robots AS (
+  SELECT browser_id FROM events GROUP BY browser_id, toStartOfMinute(time) HAVING count() >= 5
+)
+SELECT
+  variant,
+  uniqExact(e.browser_id) AS marked,
+  uniqExactIf(e.browser_id, user_agent LIKE '%bot%' OR user_agent LIKE '%Bot%') AS named_robot,
+  uniqExactIf(e.browser_id, e.browser_id IN (SELECT browser_id FROM events WHERE event = 'booking')) AS booked
+FROM experiments AS e
+LEFT JOIN browsers AS b ON b.browser_id = e.browser_id
+WHERE e.browser_id IN (SELECT browser_id FROM robots)
+GROUP BY variant
+ORDER BY variant DESC;
+
+┌─variant─┬─marked─┬─named_robot─┬─booked─┐
+│ old     │   1008 │          47 │    953 │
+│ new     │     60 │          51 │      5 │
+└─────────┴────────┴─────────────┴────────┘

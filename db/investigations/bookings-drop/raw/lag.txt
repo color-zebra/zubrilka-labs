@@ -1,0 +1,20 @@
+-- Записи о бронях, которые принял счётчик: сколько из них ещё не в отчёте в 10:00 11 июля и за сколько секунд попадали остальные
+SELECT
+  toDate(at, 'Europe/Moscow') AS day,
+  count() AS received,
+  countIf(loaded_at >= toDateTime('2030-07-11 10:00:00', 'Europe/Moscow')) AS waiting,
+  quantileExactIf(0.5)(loaded_at - at, loaded_at < toDateTime('2030-07-11 10:00:00', 'Europe/Moscow')) AS half,
+  quantileExactIf(0.99)(loaded_at - at, loaded_at < toDateTime('2030-07-11 10:00:00', 'Europe/Moscow')) AS almost_all
+FROM counter_received
+WHERE at >= toDateTime('2030-07-05 00:00:00', 'Europe/Moscow') AND at < toDateTime('2030-07-11 00:00:00', 'Europe/Moscow')
+GROUP BY day
+ORDER BY day;
+
+┌────────day─┬─received─┬─waiting─┬─half─┬─almost_all─┐
+│ 2030-07-05 │     1570 │       0 │   15 │         65 │
+│ 2030-07-06 │     1500 │       0 │   15 │         70 │
+│ 2030-07-07 │     1598 │       0 │   15 │         71 │
+│ 2030-07-08 │     1598 │       0 │   16 │       4919 │
+│ 2030-07-09 │     1284 │       0 │   15 │         77 │
+│ 2030-07-10 │     1190 │       0 │   15 │         68 │
+└────────────┴──────────┴─────────┴──────┴────────────┘

@@ -1,0 +1,33 @@
+-- Двенадцать случайных броней с телефона за 10 июля, которых нет в счётчике,
+-- хотя гость согласился на куки и скрипт счётчика загрузился
+SELECT
+  b.id,
+  formatDateTime(b.created_at, '%H:%i:%S', 'Europe/Moscow') AS created,
+  y.method,
+  formatDateTime(y.paid_at, '%H:%i:%S', 'Europe/Moscow') AS paid,
+  if(r.booking_id = 0, '—', formatDateTime(r.opened_at, '%d.%m %H:%i:%S', 'Europe/Moscow')) AS ready_page
+FROM bookings AS b
+JOIN booking_pages AS p ON p.booking_id = b.id
+JOIN payments AS y ON y.booking_id = b.id
+LEFT JOIN ready_pages AS r ON r.booking_id = b.id
+WHERE toDate(b.created_at, 'Europe/Moscow') = '2030-07-10'
+  AND b.device = 'телефон' AND b.status <> 'cancelled' AND b.is_test = 0
+  AND p.consent = 1 AND p.counter_loaded = 1
+  AND b.id NOT IN (SELECT booking_id FROM counter_bookings)
+ORDER BY sipHash64(b.id)
+LIMIT 12;
+
+┌──────id─┬─created──┬─method───────────┬─paid─────┬─ready_page─────┐
+│ 2348198 │ 14:06:55 │ приложение банка │ 14:07:59 │ —              │
+│ 2347912 │ 11:57:25 │ приложение банка │ 11:58:01 │ —              │
+│ 2348874 │ 19:21:48 │ карта            │ 19:24:37 │ 10.07 19:24:40 │
+│ 2349188 │ 20:55:04 │ приложение банка │ 20:55:36 │ —              │
+│ 2348905 │ 19:30:19 │ приложение банка │ 19:30:46 │ —              │
+│ 2348241 │ 14:32:33 │ приложение банка │ 14:32:54 │ —              │
+│ 2348515 │ 16:48:50 │ карта            │ 16:50:46 │ 10.07 16:50:53 │
+│ 2348480 │ 16:33:23 │ приложение банка │ 16:34:37 │ —              │
+│ 2348802 │ 18:57:19 │ приложение банка │ 18:57:56 │ —              │
+│ 2347511 │ 08:33:27 │ приложение банка │ 08:34:25 │ —              │
+│ 2348637 │ 17:48:52 │ приложение банка │ 17:49:21 │ —              │
+│ 2347425 │ 06:55:12 │ приложение банка │ 06:55:52 │ —              │
+└─────────┴──────────┴──────────────────┴──────────┴────────────────┘

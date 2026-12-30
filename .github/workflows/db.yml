@@ -2,9 +2,10 @@ name: Базы данных
 
 on:
   push:
-    paths: [db/**, toolbox/**, .github/workflows/db.yml]
+    # Папка расследований — съёмка улик для приложения, уроков она не касается.
+    paths: [db/**, '!db/investigations/**', toolbox/**, .github/workflows/db.yml]
   pull_request:
-    paths: [db/**, toolbox/**, .github/workflows/db.yml]
+    paths: [db/**, '!db/investigations/**', toolbox/**, .github/workflows/db.yml]
   workflow_dispatch:
 
 permissions:

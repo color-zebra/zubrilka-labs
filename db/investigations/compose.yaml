@@ -1,0 +1,22 @@
+# База для съёмки расследований: один ClickHouse, того же образа и с теми же настройками, что в практикумах.
+# Имя проекта своё, портов наружу нет: практикумам на этой же машине он не мешает. Запускает его capture.mjs.
+name: zubrilka-db-investigations
+
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8@sha256:c6b206e985659854706fa3b3f2d2c65811f0992401e759b409c569f2ac01715a
+    environment:
+      CLICKHOUSE_USER: student
+      CLICKHOUSE_PASSWORD: student
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    volumes:
+      - ../clickhouse/small.xml:/etc/clickhouse-server/config.d/small.xml:ro
+      - ../clickhouse/student.xml:/etc/clickhouse-server/users.d/student.xml:ro
+    mem_limit: 1g
+    ulimits:
+      nofile: 262144
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--user", "student", "--password", "student", "--query", "SELECT 1"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
