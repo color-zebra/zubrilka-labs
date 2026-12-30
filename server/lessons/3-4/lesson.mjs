@@ -122,7 +122,7 @@ export default {
         // К банку никто не ходит: очередь сдвинута. Но задание, которое отпустили без паузы, тут же берут снова и держат в руках всю секунду.
         const { jobId } = refunds.find(({ payment }) => payment === hit.payment);
         const [again] = await query("SELECT at FROM lab_takes WHERE job = $1 AND at > $2 ORDER BY at LIMIT 1", [jobId, hit.at / 1000]);
-        if (again && again.at < hit.ended / 1000 + 0.9) return [`  Банк ответил 429 и попросил подождать секунду, а задание взяли снова уже через ${seconds(Math.max(0, again.at - hit.ended / 1000))} с. В банк исполнитель не звонит, очередь туда стоит. Он просто держит задание в руках и ждёт, а письма в это время не уходят. Отпускайте задание с той паузой, которую назвал банк.`];
+        if (again && again.at < hit.ended / 1000 + 0.9) return [`  Банк ответил 429 и попросил подождать секунду, а задание ${again.at < hit.ended / 1000 + 0.1 ? "тут же взяли снова" : `взяли снова уже через ${seconds(again.at - hit.ended / 1000)} с`}. В банк исполнитель не звонит, очередь туда стоит. Он просто держит задание в руках и ждёт, а письма в это время не уходят. Отпускайте задание с той паузой, которую назвал банк.`];
         const end = await allDone(6000);
         const unlucky = (await jobs()).find(({ tries }) => tries > 0);
         if (unlucky) return [`  Банк ответил «слишком часто», а у задания прибавилась неудача: tries — ${unlucky.tries}. Дело не сорвалось, мы просто поторопились.`];
@@ -130,7 +130,7 @@ export default {
         return [await moneyProblem(refunds)];
       },
       right: [
-        // Переждать и позвонить снова прямо здесь, не отпуская задания.
+        // Переждать и позвонить снова прямо здесь, не отпуская задания. Исполнитель тоже стоит, но срок банка он соблюдает: принимаем.
         `async refund(refund: BankRefund, key: string) {
   for (;;) {
     await sleep(await transaction((tx) => new LimitsTable(tx).turn('bank', BANK_GAP)));

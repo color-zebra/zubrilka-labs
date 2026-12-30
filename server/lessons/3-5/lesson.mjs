@@ -162,16 +162,23 @@ export default {
           all.push(refund);
           return refund;
         };
-        // Банк лежит две секунды.
-        await setBank({ mode: "отказывает", delay: 20 });
-        const patient = await put(7);
-        if (!(await calls(1))) return ["  Возврат лежит в таблице, а в банк за пять секунд никто не позвонил. Перекладчик из первого задания на месте?"];
-        await sleep(2200);
-        await setBank({ mode: "отвечает" });
-        if (!(await paid(1, 5000))) {
+        // Банк лежит две секунды. Пауза случайная, и шесть попыток изредка кончаются раньше: это невезение, а не ошибка. Не повезло —
+        // пробуем с другим возвратом. Четыре раза подряд не везёт только тому, кто не ждёт или ждёт одинаково.
+        let patient;
+        for (const id of [7, 11, 12, 15]) {
+          await setBank({ mode: "отказывает", delay: 20 });
+          const { length } = (await ledger()).calls;
+          patient = await putRefund(id);
+          if (!(await calls(length + 1))) return ["  Возврат лежит в таблице, а в банк за пять секунд никто не позвонил. Перекладчик из первого задания на месте?"];
+          await sleep(2200);
+          await setBank({ mode: "отвечает" });
+          const over = await until(async () => (await ledger()).entries.length > 0 || (await state(patient.refundId))?.state === "failed", 5000);
+          if ((await ledger()).entries.length > 0) break;
           const { attempts = 0, error } = (await state(patient.refundId)) ?? {};
+          if (over && attempts >= 6 && id !== 15) continue;
           return [`  Банк лежал две секунды и починился. А возврат остался среди неудавшихся: попыток было ${attempts}, последняя ошибка — ${JSON.stringify(error)}. Дайте ему MAX_TRIES попыток и растущие паузы между ними.`];
         }
+        all.push(patient);
 
         // Волна: пять возвратов сорвались почти разом. Беда временная, хотя код начинается на четыре.
         await setBank({ plan: Array(10).fill("ещё идёт") });
@@ -260,6 +267,8 @@ export default {
         swap(["  attempts: MAX_TRIES,\n", ""]),
         // Попыток много, пауз нет.
         swap(["  // Пауза каждый раз вдвое длиннее, и половина её — случайная.\n  backoff: { type: 'exponential', delay: FIRST_PAUSE, jitter: 0.5 },\n", ""]),
+        // Паузы одинаковые: шесть попыток — это секунда с небольшим.
+        swap(["type: 'exponential'", "type: 'fixed'"]),
         // Разброса нет.
         swap([", jitter: 0.5", ""]),
         // Любой отказ с кодом на четыре — навсегда.
