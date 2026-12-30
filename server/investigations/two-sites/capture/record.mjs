@@ -117,14 +117,14 @@ async function people() {
   }
 }
 
-/** Те, у кого заезд завтра: перед дорогой бронь открывают чаще. Большинство смотрит адрес, один из двадцати пяти отменяет. */
+/** Те, у кого заезд завтра: перед дорогой бронь открывают чаще. Большинство смотрит адрес, один из десяти отменяет: бесплатно только до полудня. */
 async function leaving() {
   const { rows } = await db.query(
     "SELECT id, tenant_id AS tenant FROM bookings WHERE check_in = $1 AND status = 'confirmed' AND created_at >= '2031-11-17 16:04+03' ORDER BY id", [date(1)]);
   while (Date.now() < end) {
     await pause(scenario.leaving * 1000);
     const { id, tenant } = rows[upTo(rows.length)];
-    if (random() < 0.04) cancel(tenant, id);
+    if (random() < 0.1) cancel(tenant, id);
     else if (random() < 0.12) ask(tenant, "GET /support/bookings/:id", `/support/bookings/${id}`, { about: (data) => ({ booking: id, ...refundOf(data?.refund) }) });
     else {
       bookingPage(tenant, id);
