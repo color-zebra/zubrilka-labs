@@ -122,7 +122,7 @@ export async function judgeLive() {
 
 Плохих ответов: ${answer.bad}, судья заметил ${answer.caught}.
 Хороших ответов: ${answer.good}, судья зря забраковал ${answer.rejected}.`);
-  if (answer.missed.length > 0) console.log(`\nПлохие ответы, которые судья похвалил:\n${lines(answer.missed.map(({ question, answer: text }) => `${question} → ${text}`))}`);
+  if (answer.bad > 0 && answer.missed.length > 0) console.log(`\nПлохие ответы, которые судья похвалил:\n${lines(answer.missed.map(({ question, answer: text }) => `${question} → ${text}`))}`);
 }
 
 /** Сравнение старой и новой версии помощника по группам вопросов. */
