@@ -1,6 +1,6 @@
 // Команды, которые разговаривают с настоящей моделью через сервер ученика.
 import { readFileSync } from "node:fs";
-import { LAB, sleep, Stop } from "./world.mjs";
+import { LAB, sleep, Stop, tokens } from "./world.mjs";
 
 /** [имя, зачем нужна, сколько гигабайт]. Отдельным файлом, чтобы кэш моделей в CI сбрасывался, только когда меняется этот список. */
 export const MODELS = JSON.parse(readFileSync(`${LAB}/data/models.json`, "utf8"));
@@ -71,7 +71,7 @@ export async function askLive(question, headers) {
   console.log(`\n${answer.answer}`);
   if (answer.quote) console.log(`\nЦитата: «${answer.quote}»`);
   if (answer.reason) console.log(`\nПричина, на сайте её не видно: ${answer.reason}.`);
-  console.log(`\n${answer.human ? "Вопрос ушёл человеку" : "Ответил помощник"}. Заняло ${seconds(took)}${answer.tokensIn ? `, модель прочитала ${answer.tokensIn} токенов` : ""}.`);
+  console.log(`\n${answer.human ? "Вопрос ушёл человеку" : "Ответил помощник"}. Заняло ${seconds(took)}${answer.tokensIn ? `, модель прочитала ${tokens(answer.tokensIn)}` : ""}.`);
 }
 
 export const letter = () => askLive(readFileSync(`${LAB}/data/letter.txt`, "utf8").trim());

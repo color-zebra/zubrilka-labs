@@ -1,7 +1,7 @@
 // Маленький ассистент: модель, список инструментов с сервера ученика и цикл «модель просит — мы вызываем — отдаём ей ответ».
 // Так же, только сложнее, устроены настоящие ассистенты. О «Ключе» он знает одно: адрес сервера.
 import { connect } from "./mcp.mjs";
-import { Stop } from "./world.mjs";
+import { Stop, tokens } from "./world.mjs";
 
 const MODEL = "qwen3:1.7b";
 const STEPS = 5;
@@ -46,7 +46,7 @@ export async function assistant(question, { authorization } = {}) {
     const calls = callsIn(message, tools);
     messages.push({ ...message, ...(calls.length > 0 && { content: "", tool_calls: calls }) });
     if (calls.length === 0) {
-      console.log(`\nАссистент: ${message.content.trim()}\n\nПоследний вопрос к модели — ${read} токенов.`);
+      console.log(`\nАссистент: ${message.content.trim()}\n\nПоследний вопрос к модели — ${tokens(read)}.`);
       return close();
     }
     for (const { function: { name, arguments: args } } of calls) {

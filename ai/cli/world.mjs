@@ -28,3 +28,6 @@ export function count(n, one, few, many) {
   const word = tens > 10 && tens < 20 ? many : ones === 1 ? one : ones > 1 && ones < 5 ? few : many;
   return `${n} ${word}`;
 }
+
+/** 1 токен, 2 токена, 5 токенов. */
+export const tokens = (count) => `${count} ${{ one: "токен", few: "токена" }[new Intl.PluralRules("ru").select(count)] ?? "токенов"}`;
