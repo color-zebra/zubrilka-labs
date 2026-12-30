@@ -119,14 +119,17 @@ export default {
         if (!(await onCall(2))) return ["  В таблице два задания, а двое исполнителей за пять секунд в банк не позвонили."];
         const began = Date.now();
         // Срок — две секунды, банк думает четыре. Чужое задание никто трогать не должен.
-        let bare = false;
+        // Сколько самое меньшее оставалось до конца срока. Продлевать в последний миг нельзя: любая заминка — и задание уйдёт.
+        let left = Infinity;
         while (Date.now() - began < 3300) {
-          bare ||= (await jobs()).some(({ taken_until: until }) => !until || until < new Date());
-          await sleep(100);
+          const rows = await query("SELECT coalesce(extract(epoch FROM taken_until - clock_timestamp()), -1)::float8 AS left FROM jobs");
+          left = Math.min(left, ...rows.map((row) => row.left));
+          await sleep(50);
         }
         const { calls: made } = await ledger();
         if (made.length > 2) return [`  Банк думает четыре секунды, срок «взято до» — две. Прошло ${seconds(Date.now() - began)} с, заданий два, а звонков в банк уже ${made.length}: срок вышел, и за живым исполнителем пришёл второй.`];
-        if (bare) return ["  Исполнители ещё ждут банк, а срок «взято до» у задания уже вышел. Появись третий исполнитель, он взял бы его."];
+        if (left <= 0) return ["  Исполнители ещё ждут банк, а срок «взято до» у задания уже вышел. Появись третий исполнитель, он взял бы его."];
+        if (left < 0.3) return [`  Срок «взято до» продлевают в последний миг: оставалось ${seconds(left * 1000)} с. Стоит базе или программе чуть задержаться, и задание возьмёт другой. Продлевайте заметно раньше.`];
         await worker("kill", 1);
         await setBank({ delay: 50 });
         const killed = Date.now();
@@ -186,6 +189,8 @@ async step(): Promise<boolean> {
         swap(["setInterval(", "setTimeout("]),
         // Продлевают реже, чем выходит срок.
         swap(["(TAKE_SECONDS * 1000) / 3", "TAKE_SECONDS * 1500"]),
+        // Продлевают ровно тогда, когда срок кончается.
+        swap(["(TAKE_SECONDS * 1000) / 3", "TAKE_SECONDS * 1000"]),
         // Продлевают навсегда.
         swap(["now() + make_interval(secs => $2)", "'infinity'::timestamptz + make_interval(secs => $2)"]),
         // У звонка убрали предел: дело зависло, а срок всё двигают.
@@ -224,6 +229,18 @@ async refund(payment: string, amount: number) {
         if (number !== 2) return [`  Задание взяли дважды, а номер взятия в колонке take_no — ${number}. По нему и узнают опоздавшего.`];
         if (!(await allDone())) return ["  Второй исполнитель дозвонился до банка, а задание так и не отмечено сделанным."];
 
+        // Задание забрал другой, на целую минуту. Первый ещё висит на звонке и продлевает — но уже не своё.
+        const before = (await ledger()).calls.length;
+        await setBank({ hold: true });
+        const foreign = await putRefund(12);
+        if (!(await calls(before + 1))) return ["  Появилось новое задание, а в банк за пять секунд никто не позвонил."];
+        await query("UPDATE jobs SET take_no = take_no + 1, taken_until = clock_timestamp() + interval '1 minute' WHERE id = $1", [foreign.jobId]);
+        await sleep(1800);
+        const [{ left }] = await query("SELECT coalesce(extract(epoch FROM taken_until - clock_timestamp()), 0)::float8 AS left FROM jobs WHERE id = $1", [foreign.jobId]);
+        await query("UPDATE jobs SET state = 'done' WHERE id = $1", [foreign.jobId]);
+        await setBank({ hold: false });
+        if (left < 40) return ["  Задание забрал другой исполнитель, и срок поставил свой. А первый всё ещё висит на звонке и переписывает «взято до» по-своему. Продлевать можно только своё взятие: в prolong тоже нужен номер."];
+
         const wrote = (await lateWrite(15, "отвечает", "сделано")) ?? (await lateWrite(19, "отказывает", "не вышло"));
         if (wrote) return [wrote];
         // И обычное задание после всего этого делается.
@@ -246,6 +263,8 @@ async refund(payment: string, amount: number) {
         swap(["state = 'done' WHERE id = $1 AND take_no = $2", "state = 'done' WHERE id = $1 AND $2 > 0"]),
         // Номер прочитали, сверили — и записали отдельным запросом, без замка.
         swap(["  await this.tx.query(\n    \"UPDATE jobs SET state = 'done' WHERE id = $1 AND take_no = $2\",\n    [id, takeNo],\n  );", "  const { rows: [row] } = await this.tx.query('SELECT take_no FROM jobs WHERE id = $1', [id]);\n  if (row?.take_no !== takeNo) return;\n  await this.tx.query(\"UPDATE jobs SET state = 'done' WHERE id = $1\", [id]);"]),
+        // Продлевают, не глядя на номер.
+        swap(["taken_until = now() + make_interval(secs => $3)\n     WHERE id = $1 AND take_no = $2", "taken_until = now() + make_interval(secs => $3)\n     WHERE id = $1 AND $2 > 0"]),
         // Номер не растёт: у обоих он один.
         swap(["take_no = take_no + 1,", "take_no = 1,"]),
       ],
