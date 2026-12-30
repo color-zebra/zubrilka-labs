@@ -28,11 +28,15 @@ const HELP = `Команды лаборатории (перед каждой —
   retry 3          запустить задание с разбора заново
   bank             книга банка; bank молчит — переключить: отвечает, медлит, молчит, отказывает, поздно;
                    bank события дважды — как он рассказывает о возвратах; bank закрыть 7 — закрыть карту гостя с бронью 7
-  mail             кому какие письма ушли (уроки 3-*)
+  mail             кому какие письма ушли (уроки 3-* и 4-*)
   queue            что в очереди BullMQ (урок 3-5)
   stay 7           поздний гость бронирует квартиру 7 (урок 3-6); stays — что с операциями
   locks            какие коды выдал сервис замков; locks молчит — переключить: отвечает, молчит, отказывает, поздно, пусто
   redis упал       оборвать связь с Redis; redis работает — вернуть
+  thief 2          вор: атака из второго задания урока и её итог; без номера — все по очереди (уроки 4-*)
+  send POST /codes phone=+79000000001
+                   один запрос своими руками; from=5.5.5.5 — с другого адреса
+  sms              счёт от службы SMS (уроки 4-*)
   workers          что с исполнителями; workers 2 — держать двоих; workers убить, заморозить, разбудить, остановить
 
 Уроки: ${lessons.join(", ")}`;
@@ -133,9 +137,10 @@ async function stopServer() {
 }
 
 /** Приборы нужны, когда сервер болеет, сборка и тесты — когда он считает не то, а задания и банк — когда теряет дела. */
-const ONLY = { load: "1", profile: "1", heap: "1", build: "2", test: "2", checkout: "3", release: "3", jobs: "3", retry: "3", bank: "3", workers: "3", queue: "3-5", redis: "3-5", stay: "3-6", stays: "3-6", locks: "3-6" };
+const ONLY = { load: "1", profile: "1", heap: "1", build: "2", test: "2", checkout: "3", release: "3", jobs: "3", retry: "3", bank: "3", workers: "3", queue: "3-5", thief: "4", send: "4", sms: "4", stay: "3-6", stays: "3-6", locks: "3-6" };
 async function checkPracticum(command) {
   const lesson = await currentLesson();
+  if (command === "redis" && lesson && !(await loadLesson(lesson)).redis) throw new Stop(`Уроку ${lesson} Redis не нужен.`);
   if (!ONLY[command] || !lesson || lesson.startsWith(ONLY[command])) return;
   throw new Stop(`Команда ${command} — для ${ONLY[command].includes("-") ? `урока ${ONLY[command]}` : `уроков ${ONLY[command]}-*`}, а сейчас открыт урок ${lesson}: здесь она не нужна.`);
 }
@@ -160,7 +165,7 @@ try {
   else if (command === "heap") await (await import("./heap.mjs")).heap(first?.normalize("NFC"));
   else if (command === "stop-server") await stopServer();
   else if (command === "addresses") await neighbor("addresses", "Сервис адресов", first);
-  else if (command === "mail" && !first && (await currentLesson())?.startsWith("3")) await (await import("./gauges.mjs")).showMail();
+  else if (command === "mail" && !first && /^[34]/.test((await currentLesson()) ?? "")) await (await import("./gauges.mjs")).showMail();
   else if (command === "queue") await (await import("./redis.mjs")).showQueue();
   else if (command === "redis") await redis(first);
   else if (command === "mail") await neighbor("mail", "Почта", first);
@@ -169,13 +174,16 @@ try {
   else if (command === "retry") await (await import("./gauges.mjs")).retry(first);
   else if (command === "jobs") await (await import("./gauges.mjs")).showJobs();
   else if (command === "bank") await (await import("./gauges.mjs")).bank(first?.normalize("NFC"), second?.normalize("NFC"));
+  else if (command === "thief") await (await import("./thief-commands.mjs")).thief(await currentLesson(), first);
+  else if (command === "send") await (await import("./thief-commands.mjs")).send(process.argv.slice(3));
+  else if (command === "sms") await (await import("./thief-commands.mjs")).showBill();
   else if (command === "workers") await (await import("./gauges.mjs")).workers(first?.normalize("NFC"), second);
   else if (command === "locks") await (await import("./gauges.mjs")).locks(first?.normalize("NFC"));
   else if (command === "stay") await (await import("./gauges.mjs")).stay(first);
   else if (command === "stays") await (await import("./gauges.mjs")).stays();
   else if (command === "selftest") {
     if (first?.normalize("NFC") === "отпечатки") console.log((await import("./sums.mjs")).countSums().join("\n"));
-    else ok = await (await import("./selftest.mjs")).selftest(/^[123]$/.test(first) ? first : first && getLesson(first), second && Number(second), Number(third ?? 1));
+    else ok = await (await import("./selftest.mjs")).selftest(/^[1234]$/.test(first) ? first : first && getLesson(first), second && Number(second), Number(third ?? 1));
   }
   else {
     if (command && command !== "help") console.log(`Команды «${command}» нет.\n`);

@@ -17,8 +17,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
-        # Практикумы идут рядом: по очереди вышло бы в несколько раз дольше. Третий самый долгий, он поделён по урокам,
-        # каждая часть — 20–25 минут.
+        # Практикумы идут рядом: по очереди вышло бы в несколько раз дольше. Третий и четвёртый самые долгие, они поделены
+        # по урокам, каждая часть — 20–25 минут.
         share:
           - { practicum: 1, lessons: '1' }
           - { practicum: 2, lessons: '2' }
@@ -26,6 +26,10 @@ jobs:
           - { practicum: 3, lessons: '3-3 3-4' }
           - { practicum: 3, lessons: '3-5' }
           - { practicum: 3, lessons: '3-6' }
+          - { practicum: 4, lessons: '4-1' }
+          - { practicum: 4, lessons: '4-2 4-3' }
+          - { practicum: 4, lessons: '4-4 4-5' }
+          - { practicum: 4, lessons: '4-6' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -38,8 +42,8 @@ jobs:
           docker compose up -d --wait postgres
           docker compose up -d neighbors server
           docker compose --profile selftest up -d server-selftest
-      - name: Поднять Redis, он нужен уроку 3-5
-        if: matrix.share.practicum == 3
+      - name: Поднять Redis, он нужен уроку 3-5 и урокам 4-*
+        if: matrix.share.practicum >= 3
         run: docker compose up -d --wait redis
       - name: Эталоны, другие верные решения и неверные
         run: |
@@ -101,6 +105,24 @@ jobs:
           docker compose run --rm lab stay 7
           docker compose run --rm lab stays
           docker compose run --rm lab locks
+          docker compose run --rm lab reset
+      - name: Путь ученика, четвёртый практикум
+        if: matrix.share.practicum == 4 && matrix.share.lessons == '4-1'
+        run: |
+          docker compose run --rm lab start 4-1
+          curl --fail --silent http://localhost:54400/health
+          docker compose run --rm lab send POST /codes phone=+79000000001
+          docker compose run --rm lab sms
+          docker compose run --rm lab thief 1
+          if docker compose run --rm lab check 4-1 1; then exit 1; fi
+          docker compose run --rm lab solution 4-1 1
+          docker compose run --rm lab start 4-3
+          docker compose run --rm lab send GET /me as=igor
+          docker compose run --rm lab mail
+          for lesson in 4-2 4-3 4-4 4-5 4-6; do
+            docker compose run --rm lab start $lesson
+            docker compose run --rm lab thief
+          done
           docker compose run --rm lab reset
       - name: Журнал при ошибке
         if: failure()

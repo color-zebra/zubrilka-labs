@@ -85,6 +85,9 @@ export async function showMail() {
   console.log(`Писем: ${letters.length}`);
   table([["кому", "раз", "письмо"], ...[...same].slice(-SHOWN).map(([key, count]) => [key.split("\n")[0], count, key.split("\n")[1]])]);
   if (same.size > SHOWN) console.log(`  …и ещё ${same.size - SHOWN}`);
+  // Письма с разметкой есть только в уроках 4-*.
+  const drawn = letters.findLast(({ html }) => html);
+  if (drawn) console.log(`Последнее письмо с разметкой, на ${drawn.to}:\n  ${drawn.html.replaceAll("\n", "\n  ")}`);
 }
 
 const MODES = {

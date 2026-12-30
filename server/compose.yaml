@@ -17,14 +17,22 @@ services:
       retries: 60
 
   # Чужие сервисы: подсказка адресов, почта и банк. Умеют молчать, обрывать ответ и отказывать.
+  # У них два адреса: внутренний, как у всех, и «наружный» — на нём живут чужие сайты урока 4-4.
   neighbors:
     build: ./image
     init: true
     command: ["node", "/app/neighbors.mjs"]
+    environment:
+      OUTSIDE_ADDRESS: ${LAB_OUTSIDE:-203.0.113}.53
     volumes:
       - ./app:/app:ro
+    networks:
+      default:
+        aliases: [vault]
+      outside:
+        ipv4_address: ${LAB_OUTSIDE:-203.0.113}.53
 
-  # Нужен одному уроку, 3-5: docker compose up -d --wait redis. Под очередью он не кэш: ничего не выбрасывает и пишет на диск.
+  # Нужен уроку 3-5 и урокам 4-*: docker compose up -d --wait redis. Под очередью он не кэш: ничего не выбрасывает и пишет на диск.
   # Сервер ходит к нему через посредника среди соседей: тот по команде рвёт связь.
   redis:
     profiles: [redis, selftest]
@@ -55,8 +63,9 @@ services:
     volumes:
       - ./app:/app:ro
       - ./workspace:/workspace:ro
-    # Имена соседей знает сам Docker, а в интернет сервер не ходит. Без этой строки имя остановленной службы искалось бы снаружи.
-    dns: 127.0.0.1
+    # Имена соседей знает сам Docker, а в интернет сервер не ходит. Обо всех прочих именах он спросит у нашей службы имён (app/outside.mjs).
+    dns: ${LAB_OUTSIDE:-203.0.113}.53
+    networks: [default, outside]
     ports:
       - "127.0.0.1:54400:3000"
       # Отладчик даёт полную власть над процессом, поэтому открыт только на этом компьютере.
@@ -100,6 +109,13 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
+networks:
+  # Адреса 203.0.113.x отведены под примеры, в настоящем интернете их нет. Занята подсеть — назовите другую: LAB_OUTSIDE=192.0.2
+  outside:
+    ipam:
+      config:
+        - subnet: ${LAB_OUTSIDE:-203.0.113}.0/24
 
 volumes:
   data:

@@ -1,9 +1,12 @@
-// Чужие сервисы «Ключа»: адреса, почта и банк. Как им сегодня работать, говорит команда lab или проверка.
+// Чужие сервисы «Ключа»: адреса, почта, банк, замки и SMS. Как им сегодня работать, говорит команда lab или проверка.
 // Первая часть адреса — чей это сервис (student или selftest): у самопроверки свои соседи и свои настройки.
 import { createServer } from "node:http";
 import { bankKnows, closeBank, newBank, serveBank, setBank, showBank } from "./ledger.mjs";
+import { exchange, newCompany, welcome } from "./company.mjs";
 import { closeLocks, newLocks, serveLocks, setLocks, showLocks } from "./locks.mjs";
 import { setLine } from "./redis-line.mjs";
+import { startOutside, visitsOf } from "./outside.mjs";
+import { newSms, showSms, takeSms } from "./sms.mjs";
 
 /** Как ведёт себя сервис. Слова — те же, что в командах ученика. */
 export const MODES = ["отвечает", "молчит", "замолкает", "обрывает", "отказывает"];
@@ -15,7 +18,7 @@ const siteOf = (owner) => `http://${owner === "student" ? "server" : `server-${o
 function worldOf(name) {
   if (!worlds.has(name)) {
     const service = () => ({ mode: "отвечает", delay: 0, total: 0, open: new Set(), left: 0 });
-    worlds.set(name, { addresses: service(), mail: service(), bank: { ...service(), open: new Set(), delay: 1500 }, letters: [], ledger: newBank(siteOf(name)), locks: newLocks() });
+    worlds.set(name, { addresses: service(), mail: service(), bank: { ...service(), open: new Set(), delay: 1500 }, letters: [], ledger: newBank(siteOf(name)), locks: newLocks(), sms: newSms(), company: newCompany() });
   }
   return worlds.get(name);
 }
@@ -79,6 +82,9 @@ createServer(async (request, response) => {
     if (request.method === "POST") setLocks(world.locks, await readBody(request));
     return send(response, 200, showLocks(world.locks));
   }
+  if (name === "sms") return send(response, 200, request.method === "POST" ? takeSms(world.sms, await readBody(request)) : showSms(world.sms));
+  if (name === "company") return send(response, 200, (part === "people" ? welcome : exchange)(world.company, await readBody(request)));
+  if (name === "visits") return send(response, 200, visitsOf(part));
   if (name === "redis") {
     setLine(owner, (await readBody(request)).works);
     return send(response, 200, { ok: true });
@@ -108,3 +114,4 @@ createServer(async (request, response) => {
   }
   return send(response, 404, { error: "Нет такого сервиса" });
 }).listen(4000);
+startOutside();

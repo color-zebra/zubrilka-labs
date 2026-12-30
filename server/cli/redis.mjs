@@ -1,11 +1,11 @@
-// Очередь BullMQ урока 3-5. Проверка и прибор смотрят в Redis прямо, мимо посредника.
+// Redis: очередь BullMQ урока 3-5 и счётчики уроков 4-*. Проверка и прибор смотрят в Redis прямо, мимо посредника.
 import { createConnection } from "node:net";
 import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 import { table } from "./gauges.mjs";
 import { REDIS, Stop } from "./world.mjs";
 
-const NO_REDIS = "Уроку 3-5 нужен Redis. Поднимите его: docker compose up -d --wait redis. В первый раз скачается 59 МБ.";
+const NO_REDIS = "Этому уроку нужен Redis. Поднимите его: docker compose up -d --wait redis. В первый раз скачается 59 МБ.";
 
 const answers = () => new Promise((resolve) => {
   const socket = createConnection(REDIS.port, REDIS.host);
