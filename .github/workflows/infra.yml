@@ -1,0 +1,34 @@
+name: Поломки сервера
+
+on:
+  push:
+    paths: [infra/**, .github/workflows/infra.yml]
+  pull_request:
+    paths: [infra/**, .github/workflows/infra.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  systemd-sample:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: Образцы с самой машины
+        run: bash infra/systemd-sample/host.sh /tmp/out
+      - name: systemd в контейнере без privileged
+        run: bash infra/systemd-sample/container.sh /tmp/out
+      # Журнал задания виден только после входа, а примечания — всем.
+      - name: Показать, часть 1
+        run: bash infra/systemd-sample/show.sh '/tmp/out/0*'
+      - name: Показать, часть 2
+        run: bash infra/systemd-sample/show.sh '/tmp/out/1*'
