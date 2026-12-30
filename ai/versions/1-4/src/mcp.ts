@@ -15,7 +15,7 @@ const handler = createMcpHandler(({ authInfo }) => {
   addContract(server, user);
   addCancel(server, user);
   return server;
-}, { responseMode: 'json' });
+});
 const serve = toNodeHandler(handler);
 
 export function mcp(request: IncomingMessage, response: ServerResponse) {

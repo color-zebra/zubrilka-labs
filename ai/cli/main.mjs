@@ -22,6 +22,8 @@ const HELP = `Команды лаборатории (перед каждой —
   release          можно ли выпускать новую версию помощника (с урока 1-3)
   assistant "просьба"  чужой ассистент с вашими инструментами; assistant "просьба" Лида (с урока 1-4)
   visits Лида      просмотры и предложения жильца; visits Лида 1 — подтвердить первое (с урока 1-4)
+  night            ночная смена агента: продолжить; night новая — начать новую (с урока 1-5)
+  bill             сколько работала модель и как часто звали человека (с урока 1-6)
 
 Уроки: ${lessons.join(", ")}`;
 
@@ -82,6 +84,8 @@ try {
   else if (command === "release") await (await live()).releaseLive();
   else if (command === "assistant") await (await import("./assistant.mjs")).assistant(first, (await live()).whoIs(second));
   else if (command === "visits") await (await live()).visitsLive(first, second);
+  else if (command === "night") await (await live()).nightLive(first);
+  else if (command === "bill") await (await live()).billLive();
   else if (command === "real") ok = await (await import("./real.mjs")).real();
   else if (command === "selftest") ok = await (await import("./selftest.mjs")).selftest(first && getLesson(first), second && Number(second), Number(third ?? 1));
   else {

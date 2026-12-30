@@ -82,6 +82,8 @@ export async function parseLive(value) {
   if (!text) throw new Stop(`Какое объявление разобрать? От 1 до ${listings.length} или свой текст в кавычках: lab parse 1`);
   console.log(`Объявление: ${text}`);
   const { answer, seconds: took } = await call("POST", "/listings/parse", { text });
+  if (!answer.listing) return console.log(`\nРазобрать не смогла ни одна модель, объявление ушло человеку. Заняло ${seconds(took)}.`);
+  if (answer.model) console.log(`\nРазобрала ${answer.model}.`);
   console.log(`\n${Object.entries(answer.listing).map(([name, field]) => `  ${name.padEnd(8)}${field}`).join("\n")}\n\nПроверить человеку: ${answer.doubts.join(", ") || "ничего"}. Заняло ${seconds(took)}.`);
 }
 
@@ -150,4 +152,49 @@ export async function visitsLive(name, proposal) {
   const status = { planned: "запланирован", cancelled: "отменён", waiting: "ждёт подтверждения", done: "подтверждено" };
   for (const { address, day, status: now } of answer.visits) console.log(`Просмотр: ${address}, ${day} — ${status[now]}.`);
   for (const { id, status: now } of answer.proposals) console.log(`Предложение № ${id}, отменить просмотр — ${status[now]}.`);
+}
+
+const DECISIONS = { publish: "опубликовать", ask_owner: "спросить хозяина", human: "решает человек" };
+
+/** Ночная смена: начинает её (или продолжает оборванную) и показывает предложения по мере готовности. */
+export async function nightLive(mode) {
+  const fresh = mode?.normalize("NFC") === "новая";
+  if (mode && !fresh) throw new Stop("Как работать? lab night — продолжить последнюю смену, lab night новая — начать новую.");
+  const { answer: { night } } = await call("POST", "/night/start", { fresh });
+  console.log(`Смена ${night}. Агент смотрит новые объявления, прервать можно Ctrl+C: смена идёт на сервере.\n`);
+  const began = Date.now();
+  const shown = new Set();
+  while (Date.now() - began < 20 * 60_000) {
+    const { answer: report } = await call("GET", "/night");
+    for (const { id, listing, decision, reason } of report.proposals) {
+      if (shown.has(id)) continue;
+      shown.add(id);
+      const steps = report.listings.find((row) => row.id === listing)?.steps;
+      console.log(`№ ${listing}: ${DECISIONS[decision]}. ${reason}${steps ? ` Шагов: ${steps + 1}.` : ""}`);
+    }
+    if (!report.running) {
+      const published = report.listings.filter(({ status }) => status === "published").map(({ id }) => id);
+      console.log(report.failure ? `\nСмена оборвалась: ${report.failure}` : `\nСмена кончилась за ${seconds((Date.now() - began) / 1000)}.`);
+      if (published.length > 0) console.log(`Агент сам опубликовал: ${published.map((id) => `№ ${id}`).join(", ")}.`);
+      return;
+    }
+    await sleep(1000);
+  }
+  console.log("\nПрошло двадцать минут, смена ещё идёт. Посмотреть, что вышло: lab night");
+}
+
+/** Сводка по журналу: сколько работала модель, сколько это стоит и как часто звали человека. */
+export async function billLive() {
+  const { answer: { days, hour } } = await call("GET", "/bill");
+  if (days.length === 0) return console.log("В сводке пусто.");
+  const features = [...new Set(days.map(({ feature }) => feature))];
+  for (const feature of features) {
+    console.log(`\n${feature}\n${"день".padEnd(12)}${"работ".padStart(7)}${"секунд".padStart(8)}${"рублей".padStart(8)}${"человеку".padStart(10)}`);
+    for (const row of days.filter((other) => other.feature === feature)) {
+      const cost = ((row.seconds / 3600) * hour).toFixed(1).replace(".", ",");
+      console.log(`${row.day.padEnd(12)}${String(row.calls).padStart(7)}${String(Math.round(row.seconds)).padStart(8)}${cost.padStart(8)}${(row.humanShare === null ? "—" : `${Math.round(row.humanShare)} %`).padStart(10)}`);
+    }
+  }
+  const total = days.reduce((sum, row) => sum + row.seconds, 0);
+  console.log(`\nВсего модель работала ${Math.round(total / 60)} минут. Час сервера стоит ${hour} ₽.`);
 }

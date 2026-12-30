@@ -1,5 +1,5 @@
 // Запускает код ученика отдельным процессом: своя временная папка, свой порт, поддельная модель. Его собственный сервер и база ни при чём.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { writeFiles } from "./code.mjs";
 import { startFake } from "./fake.mjs";
@@ -39,12 +39,23 @@ export async function makeWorld(files, env = {}) {
   writeFiles(dir, files);
   const fake = await startFake();
   const port = nextPort++;
+  const serverEnv = { PATH: process.env.PATH, PORT: port, DATA_DIR: `${dir}/data`, SERVER_DIR: dir, MODEL_URL: fake.url, ...env };
   const world = {
     dir, fake, url: `http://127.0.0.1:${port}`, output: "", child: null,
     /** Модуль ученика: функции, которые проще вызвать напрямую, чем через сервер. */
     module: (name) => import(`${dir}/src/${name}`).catch((error) => {
       throw new Stop(`Код не запускается: ${explain(error.stack ?? String(error), dir)}`);
     }),
+    /**
+     * Кусок кода рядом с модулями ученика, в отдельном процессе и с базой этого мира. module здесь нельзя: база открылась бы общая на все проверки.
+     * Код возвращает значение через return, import в нём динамический: await load("proposals.ts").
+     */
+    run(code) {
+      const { stdout, stderr } = spawnSync("node", ["--input-type=module", "-e", `const load = (name) => import("${dir}/src/" + name);\nconst result = await (async () => {${code}})();\nconsole.log("\\nИтог:" + JSON.stringify(result ?? null));`], { env: serverEnv, encoding: "utf8", timeout: 15_000 });
+      const found = /^Итог:(.*)$/m.exec(stdout);
+      if (!found) throw new Stop(`Код не запускается: ${explain(stderr, dir)}`);
+      return JSON.parse(found[1]);
+    },
     write: (changes) => writeFiles(dir, changes),
     remove: (name) => rmSync(`${dir}/${name}`),
     get: (path, options) => ask(`http://127.0.0.1:${port}`, "GET", path, options),
@@ -52,7 +63,7 @@ export async function makeWorld(files, env = {}) {
     async start(more = {}) {
       world.output = "";
       const child = spawn("node", [`${dir}/src/main.ts`], {
-        env: { PATH: process.env.PATH, PORT: port, DATA_DIR: `${dir}/data`, SERVER_DIR: dir, MODEL_URL: fake.url, ...env, ...more },
+        env: { ...serverEnv, ...more },
       });
       world.child = child;
       child.gone = false;
@@ -65,6 +76,7 @@ export async function makeWorld(files, env = {}) {
     async stop(signal = "SIGKILL") {
       const { child } = world;
       if (!child || child.gone) return;
+      child.stopped = true;
       child.kill(signal);
       await until(() => child.gone, 5000);
     },
@@ -73,7 +85,7 @@ export async function makeWorld(files, env = {}) {
       fake.close();
       rmSync(dir, { recursive: true, force: true });
     },
-    fell: () => world.child?.gone && `Во время проверки сервер упал: ${explain(world.output, dir)}`,
+    fell: () => world.child?.gone && !world.child.stopped && `Во время проверки сервер упал: ${explain(world.output, dir)}`,
   };
   return world;
 }
