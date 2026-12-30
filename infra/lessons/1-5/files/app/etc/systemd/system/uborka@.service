@@ -1,0 +1,15 @@
+[Unit]
+Description=Уборка, копия %i
+After=network.target
+
+[Service]
+User=uborka
+WorkingDirectory=/srv/uborka
+EnvironmentFile=/etc/uborka/%i.env
+ExecStart=/usr/local/bin/node server.mjs
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

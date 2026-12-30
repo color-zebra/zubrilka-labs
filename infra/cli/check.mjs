@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { mustRoot, root } from "./machines.mjs";
-import { LAB, NET, Stop } from "./world.mjs";
+import { root } from "./machines.mjs";
+import { LAB, NET, Stop, sleep } from "./world.mjs";
 
 export const lessons = readdirSync(`${LAB}/lessons`).filter((name) => /^\d-\d$/.test(name)).sort();
 export const loadLesson = async (lesson) => (await import(`${LAB}/lessons/${lesson}/lesson.mjs`)).default;
@@ -18,8 +18,8 @@ export async function currentLesson() {
 
 /** Одно задание: список замечаний, пустой — верно. */
 export async function checkTask(task) {
+  // nginx перечитывает настройки не мгновенно: первую долю секунды ещё отвечает по прежним.
+  await sleep(700);
   const problems = [await task.probe()].flat(Infinity).filter(Boolean);
-  // Проверка перезагружает машины: не оставляем за собой её пометок.
-  await mustRoot("app", "true");
   return problems;
 }

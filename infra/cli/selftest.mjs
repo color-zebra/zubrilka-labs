@@ -75,9 +75,18 @@ export async function selftest(only, onlyTask, times) {
       if (!(await expect(true, "эталон принят", good))) continue;
       for (let i = 1; i < Math.max(times, 2); i += 1) await expect(true, "та же проверка ещё раз", () => {});
       for (const { name: what, run } of task.right ?? []) await expect(true, `верно и так: ${what}`, async () => { await begin(index); await play(run, true); });
+      // heals: false — неверный шаг необратим (снимки удалены) или эталон на его месте уже не сработает.
+      // heals: "nginx" — ученик возвращает прежние настройки nginx и делает как в эталоне.
       for (const { name: what, run, heals = true } of task.wrong ?? []) {
-        await expect(false, `отклонено: ${what}`, async () => { await begin(index); await play(run); });
-        if (heals) await expect(true, "  эталон сразу после этого, без сброса", good);
+        await expect(false, `отклонено: ${what}`, async () => {
+          await begin(index);
+          if (heals === "nginx") await play("# на door\nsudo cp /etc/nginx/conf.d/gavan.conf /var/lib/lab/gavan.conf", true);
+          await play(run);
+        });
+        if (heals) await expect(true, "  эталон сразу после этого, без сброса", async () => {
+          if (heals === "nginx") await play("# на door\nsudo cp /var/lib/lab/gavan.conf /etc/nginx/conf.d/gavan.conf\nsudo systemctl reload nginx\nsleep 1", true);
+          await good();
+        });
       }
     }
     if (!onlyTask) {

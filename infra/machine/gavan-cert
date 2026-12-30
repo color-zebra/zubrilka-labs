@@ -26,7 +26,7 @@ issue() {
   openssl ecparam -name prime256v1 -genkey -noout -out "$work/privkey.pem"
   openssl req -new -key "$work/privkey.pem" -subj "/CN=$first" -out "$work/csr"
   printf 'basicConstraints=CA:FALSE\nkeyUsage=digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=%s\nauthorityKeyIdentifier=keyid\n' "$names" >"$work/ext"
-  openssl x509 -req -in "$work/csr" -CA /keys/ca/inter.crt -CAkey /keys/ca/inter.key -days "${GAVAN_CERT_DAYS:-90}" -extfile "$work/ext" -out "$work/cert.pem" 2>/dev/null
+  openssl x509 -req -in "$work/csr" -CA /keys/ca/inter.crt -CAkey /keys/ca/inter.key -not_before "$(date -u -d "${GAVAN_CERT_SINCE:-now}" +%Y%m%d%H%M%SZ)" -not_after "$(date -u -d "${GAVAN_CERT_DAYS:-90} days" +%Y%m%d%H%M%SZ)" -extfile "$work/ext" -out "$work/cert.pem" 2>/dev/null
   mkdir -p "$home/live/$first" "$home/renewal"
   install -m 600 "$work/privkey.pem" "$home/live/$first/privkey.pem"
   install -m 644 "$work/cert.pem" "$home/live/$first/cert.pem"

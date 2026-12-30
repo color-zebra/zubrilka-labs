@@ -1,0 +1,8 @@
+[Unit]
+Description=Сборка настроек nginx из шаблона, каждую ночь
+
+[Timer]
+OnCalendar=*-*-* 02:30
+
+[Install]
+WantedBy=timers.target

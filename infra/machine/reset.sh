@@ -51,9 +51,10 @@ own_photos() {
   (cd /var/uborka/foto && find . -name '*.jpg' -exec sha256sum {} +) >/var/lib/lab/photos.sha
 }
 
-overlay $lab/base/common
 overlay $lab/base/$role
 overlay $lab/lessons/$lesson/files/$role
 . $lab/base/$role/setup.sh
 [ ! -f $lab/lessons/$lesson/setup/$role.sh ] || . $lab/lessons/$lesson/setup/$role.sh
 echo "$lesson" >/var/lib/lab/lesson
+systemctl daemon-reload
+systemctl reset-failed

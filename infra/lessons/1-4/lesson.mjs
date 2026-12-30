@@ -1,6 +1,6 @@
-import { NAME, call, neighborTrouble, seen, sendPhoto } from "../../cli/client.mjs";
+import { NAME, neighborTrouble, seen, sendPhoto } from "../../cli/client.mjs";
 import { mustRoot, night, root } from "../../cli/machines.mjs";
-import { opensTrouble } from "../../cli/uborka.mjs";
+import { ageCerts, opensTrouble, serialOf } from "../../cli/uborka.mjs";
 import { until } from "../../cli/world.mjs";
 
 const FOTO = "foto.gavan.example";
@@ -10,14 +10,7 @@ const HOOK = "/etc/gavan-cert/hooks/nginx";
 const STOROZH = "/srv/storozh/storozh.sh";
 const app = { secure: true, who: "Приложение на телефоне" };
 
-const serialOf = async (name) => (await call("/health", { secure: true, name })).serial;
 const names = [NAME, FOTO];
-
-/** Прошло два месяца: всем справкам осталось двадцать дней. Всё, что настроено на продление, отработало как обычно. */
-const AGE = `set -e
-for conf in /etc/gavan-cert/renewal/*.conf; do GAVAN_CERT_DAYS=20 gavan-cert issue $(cat "$conf") >/dev/null; done
-for hook in /etc/gavan-cert/hooks/*; do [ ! -x "$hook" ] || "$hook"; done
-nginx -t -q && systemctl reload nginx`;
 
 /** Сайт с сертификатом на столько-то дней — на месте nginx. 0 — на этом порту никого. */
 async function withFakeSite(days, action) {
@@ -90,7 +83,7 @@ sudo systemctl reload nginx` },
       async probe() {
         for (const time of ["первого", "второго"]) {
           const fresh = await Promise.all(names.map(serialOf));
-          await mustRoot("door", AGE);
+          await ageCerts();
           const aged = await until(async () => (await Promise.all(names.map(serialOf))).every((serial, i) => serial && serial !== fresh[i]), 5000, 200);
           if (!aged) return "  Справки в /etc/gavan-cert обновились, nginx перечитал настройки, а гостям показывают прежнюю. Откуда он её берёт?";
           for (const name of names) {

@@ -1,0 +1,6 @@
+[Unit]
+Description=Сборка настроек nginx из шаблона
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /etc/gavan/gavan-site.sh

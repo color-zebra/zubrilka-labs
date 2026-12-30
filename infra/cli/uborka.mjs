@@ -32,3 +32,10 @@ export async function ownerOf(role, port = 4200) {
 export async function rootTrouble(role = "app") {
   return (await ownerOf(role)) === "root" ? "  «Уборка» работает под главной учётной записью, root. Ошибка в программе откроет чужому всю машину." : null;
 }
+
+/** Прошло два месяца: всем справкам осталось двадцать дней. Всё, что настроено на продление, отработало как обычно. */
+export const ageCerts = () => root("door", `for conf in /etc/gavan-cert/renewal/*.conf; do GAVAN_CERT_DAYS=20 gavan-cert issue $(cat "$conf") >/dev/null; done
+for hook in /etc/gavan-cert/hooks/*; do [ ! -x "$hook" ] || "$hook"; done
+nginx -t -q && systemctl reload nginx`);
+
+export const serialOf = async (name = NAME) => (await call("/health", { secure: true, name })).serial;
