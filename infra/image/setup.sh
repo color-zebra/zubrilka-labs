@@ -5,6 +5,9 @@ set -e
 # Номер 1000 в образе Node занят учётной записью node. Здесь она ни к чему: отдаём номер дежурному.
 usermod -l duty -d /home/duty -m -c '' node
 groupmod -n duty node
+# Группы adm и systemd-journal читают журналы без sudo, как у первой учётной записи обычного сервера.
+usermod -aG adm,systemd-journal duty
+touch /home/duty/.hushlogin
 echo 'duty ALL=(ALL) NOPASSWD:ALL' >/etc/sudoers.d/duty
 useradd --system -u 900 -M -s /usr/sbin/nologin uborka
 useradd --system -u 901 -M -s /usr/sbin/nologin kody
