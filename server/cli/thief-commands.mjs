@@ -1,0 +1,36 @@
+// Команды ученика в уроках 4-*: побыть вором и посмотреть, что из этого вышло.
+import { loadLesson } from "./check.mjs";
+import { table } from "./gauges.mjs";
+import { ask } from "./http.mjs";
+import { from, said, sms } from "./thief.mjs";
+import { Stop } from "./world.mjs";
+
+export async function thief(lesson, number) {
+  if (!lesson) throw new Stop("Урок ещё не открыт. Сначала: lab start 4-1");
+  const { tasks } = await loadLesson(lesson);
+  const chosen = number ? [tasks[Number(number) - 1]] : tasks;
+  if (!chosen[0]) throw new Stop(`Назовите номер задания: от 1 до ${tasks.length}.`);
+  for (const task of chosen) if (task.thief) console.log(`${tasks.indexOf(task) + 1}. ${(await task.thief()).join("\n   ")}`);
+}
+
+const HOW = "Например: lab send POST /codes phone=+79000000001";
+/** Один запрос к своему серверу. Чужих адресов команда не принимает: атакуем только себя. */
+export async function send([method, path, ...pairs]) {
+  if (/^https?:|^\/\//i.test(path ?? "")) throw new Stop("Команда ходит только к серверу лаборатории на вашем компьютере. Назовите путь, без адреса сайта. " + HOW);
+  if (!/^(GET|POST|PATCH|PUT|DELETE)$/.test(method ?? "") || !path?.startsWith("/")) throw new Stop(`Назовите метод и путь. ${HOW}`);
+  const fields = pairs.map((pair) => {
+    const at = pair.indexOf("=");
+    if (at < 1) throw new Stop(`Не понял «${pair}»: ждал поле=значение. ${HOW}`);
+    return [pair.slice(0, at), pair.slice(at + 1)];
+  });
+  const { from: address = "198.51.100.9", forged, ...body } = Object.fromEntries(fields);
+  const reply = await ask(method, path, { headers: from(address, forged), body: method === "GET" ? undefined : body });
+  console.log(typeof reply.body === "object" && reply.body ? `${reply.status} ${JSON.stringify(reply.body, null, 2)}` : `${said(reply)}${reply.body ? ` ${reply.body}` : ""}`);
+}
+
+export async function showBill() {
+  const { count, rubles, messages } = await sms();
+  if (!count) return console.log("Сообщений сегодня не было.");
+  console.log(`Сообщений ${count}, к оплате ${rubles} ₽. Последние:`);
+  table([["номер", "рублей", "текст"], ...messages.slice(-10).map(({ phone, rubles, text }) => [phone, rubles, text])]);
+}
