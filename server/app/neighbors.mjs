@@ -8,10 +8,12 @@ export const MODES = ["отвечает", "молчит", "замолкает", 
 const STREETS = ["Навагинская", "Приморская", "Горького", "Роз", "Театральная", "Конституции"];
 
 const worlds = new Map();
+/** Сервер, с которым знаком этот банк: у ученика свой, у самопроверки свой. */
+const siteOf = (owner) => `http://${owner === "student" ? "server" : `server-${owner}`}:3000`;
 function worldOf(name) {
   if (!worlds.has(name)) {
     const service = () => ({ mode: "отвечает", delay: 0, total: 0, open: new Set(), left: 0 });
-    worlds.set(name, { addresses: service(), mail: service(), bank: { ...service(), open: new Set(), delay: 1500 }, letters: [], ledger: newBank() });
+    worlds.set(name, { addresses: service(), mail: service(), bank: { ...service(), open: new Set(), delay: 1500 }, letters: [], ledger: newBank(siteOf(name)) });
   }
   return worlds.get(name);
 }

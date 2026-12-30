@@ -127,7 +127,7 @@ function putMethod(code, name, text) {
 /** Поле класса: заменяет одноимённое или встаёт первым. */
 function putField(code, name, text) {
   const field = `${text.replace(/^(?=.)/gm, "  ")}\n`;
-  const old = new RegExp(`(?:  /\\*\\*[^\\n]*\\*/\\n)?  private (?:readonly )?${name}\\b[^\\n(]*;\\n`);
+  const old = new RegExp(`(?:  /\\*\\*[^\\n]*\\*/\\n)?  private (?:static )?(?:readonly )?${name}\\b[^\\n(]*;\\n`);
   return old.test(code) ? code.replace(old, () => field) : code.replace(/^export class [^\n]*\{\n/m, (head) => `${head}${field}\n`);
 }
 
@@ -178,7 +178,7 @@ export function putSolution(file, ...solutions) {
       let code = files.get(path) ?? readFileSync(path, "utf8");
       const imports = text.split(/(?<=;)\n(?=import )/);
       const declaration = /^(?:export )?(?:async )?(?:const|let|function\*?|interface|type) (\w+)/m.exec(text);
-      const field = /^(?:\/\*\*.*\*\/\n)?private (?:readonly )?(\w+)(?: = |: )[^\n]*;$/.exec(text);
+      const field = /^(?:\/\*\*.*\*\/\n)?private (?:static )?(?:readonly )?(\w+)(?: = |: )[^\n]*;$/.exec(text);
       const method = /^(?:private )?(?:async )?(\w+)\([^\n]*(?:\{|\($|$)/m.exec(text.replace(/^@.*\n/gm, ""));
       if (text.startsWith("import ")) for (const line of imports) code = putImport(code, line);
       else if (/^\w+\.on\(/.test(text)) code = putStatement(code, text);

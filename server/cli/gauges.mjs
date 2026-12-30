@@ -27,6 +27,16 @@ export async function checkOut(id, withhold = "0") {
   if (PAGE[page?.status]) console.log(`Гость видит: ${PAGE[page.status]}, ${rub(page.amount)} ₽.`);
 }
 
+/** Хозяин передумал удерживать. */
+export async function release(id) {
+  if (!/^\d+$/.test(id ?? "")) throw new Stop("Назовите бронь: lab release 9");
+  const { status, body, error } = await post(`/bookings/${id}/release`, {});
+  if (status === 404) throw new Stop("Возвращать удержанное сервер научится в уроке 3-3.");
+  console.log(status ? `Ответ сервера: ${status} ${JSON.stringify(body)}` : `Сервер не ответил: ${error}.`);
+}
+
+const EVENTS = { обычно: "рассказывает о каждом возврате по разу", дважды: "присылает события дважды и не по порядку", нет: "ничего не рассказывает" };
+
 const STATES = { waiting: "ждёт", done: "сделано", review: "на разборе", dropped: "решили не делать" };
 const SHOWN = 15;
 
@@ -62,13 +72,18 @@ const MODES = {
   поздно: "деньги отдаёт сразу, а ответить не успевает",
 };
 
-export async function bank(mode) {
+export async function bank(mode, how) {
+  if (mode === "события") {
+    if (!EVENTS[how]) throw new Stop(`Как банку рассказывать о возвратах? Варианты: ${Object.keys(EVENTS).map((word) => `lab bank события ${word}`).join(", ")}.`);
+    await neighbors("ledger", { events: how });
+    return console.log(`Банк теперь ${EVENTS[how]}.`);
+  }
   if (mode) {
     if (!MODES[mode]) throw new Stop(`Как работать банку? Например: lab bank молчит. Варианты: ${Object.keys(MODES).join(", ")}.`);
     await neighbors("ledger", mode === "медлит" ? { mode: "отвечает", delay: 4000 } : { mode, delay: 100 });
     return console.log(`Банк теперь ${MODES[mode]}.`);
   }
-  const { mode: now, delay, calls, entries } = await neighbors("ledger");
+  const { mode: now, delay, calls, entries, sent, refused } = await neighbors("ledger");
   console.log(`Банк ${MODES[delay > 1000 ? "медлит" : now]}. Звонков: ${calls.length}, отдал деньги ${times(entries.length)}, всего ${rub(entries.reduce((sum, { amount }) => sum + amount, 0))} ₽.`);
   if (calls.length === 0) return;
   const done = (call) => (call.ended ? (typeof call.status === "number" ? `ответил ${call.status}` : "не дождались ответа") : "ещё на линии");
@@ -78,6 +93,10 @@ export async function bank(mode) {
     ["звонок", "платёж", "рублей", "ключ", "чем кончился", "деньги"],
     ...calls.slice(-SHOWN).map((call) => [call.n, call.payment ?? "—", call.amount === null ? "—" : rub(call.amount), call.key ?? "нет", done(call), paid(call) ? "ушли" : "—"]),
   ]);
+  // Сверка: книга банка и то, что «Ключ» записал у себя со слов банка.
+  if (sent === 0) return;
+  const [{ sum }] = await query("SELECT -coalesce(sum(amount), 0)::integer AS sum FROM money");
+  console.log(`Событий прислал: ${sent}${refused ? `, не приняли ${times(refused)}` : ""}. «Ключ» по ним записал, что гости получили ${rub(sum)} ₽.`);
 }
 
 const NAMES = { running: "работает", starting: "запускается", frozen: "заморожен", gone: "нет его" };

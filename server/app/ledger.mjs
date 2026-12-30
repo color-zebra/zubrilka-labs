@@ -4,7 +4,12 @@
 /** Как ведёт себя банк. «Поздно» — самое коварное: деньги ушли, а ответа не будет. */
 export const BANK_MODES = ["отвечает", "молчит", "отказывает", "поздно"];
 
-export const newBank = () => ({
+/** Как банк рассказывает о возвратах: каждое событие по разу, дважды и вразнобой или никак. */
+export const EVENT_MODES = ["обычно", "дважды", "нет"];
+
+/** site — адрес сервера «Ключа», куда банк шлёт события. */
+export const newBank = (site) => ({
+  site, events: "обычно", sent: 0, refused: 0, gone: false,
   mode: "отвечает", delay: 100,
   /** Сколько запросов в секунду принимает; 0 — сколько угодно. */
   limit: 0,
@@ -20,7 +25,8 @@ export const newBank = () => ({
 const send = (response, status, body, headers = {}) =>
   response.writeHead(status, { "content-type": "application/json; charset=utf-8", ...headers }).end(JSON.stringify(body));
 
-export function setBank(bank, { mode, delay, limit, closed, plan, hold }) {
+export function setBank(bank, { mode, delay, limit, closed, plan, hold, events }) {
+  if (events) bank.events = events;
   if (mode) bank.mode = mode;
   if (delay !== undefined) bank.delay = delay;
   if (limit !== undefined) bank.limit = limit;
@@ -33,30 +39,66 @@ export function setBank(bank, { mode, delay, limit, closed, plan, hold }) {
   }
 }
 
-export const showBank = ({ mode, delay, limit, calls, entries }) => ({
-  mode, delay, limit, entries,
+export const showBank = ({ mode, delay, limit, calls, entries, events, sent, refused }) => ({
+  mode, delay, limit, entries, events, sent, refused,
   calls: calls.map(({ response, ...call }) => call),
   open: calls.filter(({ ended }) => !ended).length,
 });
 
 export function closeBank(bank) {
+  bank.gone = true;
   bank.open?.();
   for (const { response } of bank.calls) response.destroy();
 }
 
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Событие шлют, пока сервер не ответит 200: сразу и ещё пять раз с паузой. */
+async function tell(bank, event) {
+  bank.sent += 1;
+  for (let attempt = 0; attempt < 6 && !bank.gone; attempt += 1) {
+    const answer = await fetch(`${bank.site}/bank/events`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(event), signal: AbortSignal.timeout(3000),
+    }).catch(() => null);
+    if (answer?.ok) return;
+    // Уроки 3-1 и 3-2 событий ещё не слушают.
+    if (answer?.status === 404) return;
+    bank.refused += 1;
+    await pause(1000);
+  }
+}
+
+/** Что случилось с возвратом после того, как банк его принял. Номер возврата в события вписываем тот, что нам прислали. */
+async function tellStory(bank, { id, amount, refundId }) {
+  if (!refundId || bank.events === "нет") return;
+  const event = (version, type) => ({ id: `${id}-${version}`, refundId, version, type, amount });
+  const [accepted, arrived] = [event(1, "accepted"), event(2, "arrived")];
+  await pause(100);
+  if (bank.events === "дважды") {
+    // «Деньги дошли» — два раза и сразу, а «просьба принята» где-то задержалась.
+    await Promise.all([tell(bank, arrived), tell(bank, arrived)]);
+    await pause(700);
+    return tell(bank, accepted);
+  }
+  await tell(bank, accepted);
+  await pause(300);
+  await tell(bank, arrived);
+}
+
 /** Деньги ушли: строка в книге. Знакомый ключ второй раз ничего не двигает. */
-function move(bank, { payment, amount, key }) {
+function move(bank, { payment, amount, key, refundId }) {
   const known = key && bank.entries.find((entry) => entry.key === key);
   if (known) return { ...known, repeat: true };
   const entry = { id: `r-${bank.entries.length + 1}`, payment, amount, key, at: Date.now() };
   bank.entries.push(entry);
+  void tellStory(bank, { ...entry, refundId });
   return entry;
 }
 
 /** POST /bank/refunds — вернуть деньги: { payment, amount }, ключ повтора — в заголовке Idempotency-Key. */
 export async function serveBank(bank, body, request, response) {
   const call = {
-    n: bank.calls.length + 1, payment: body?.payment ?? null, amount: body?.amount ?? null,
+    n: bank.calls.length + 1, payment: body?.payment ?? null, amount: body?.amount ?? null, refundId: body?.refundId ?? null,
     key: request.headers["idempotency-key"] ?? null, at: Date.now(), ended: null, status: null, response,
   };
   bank.calls.push(call);
@@ -68,7 +110,6 @@ export async function serveBank(bank, body, request, response) {
     call.status = status;
     send(response, status, answer, headers);
   };
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   if (bank.limit) {
     const recent = bank.calls.filter(({ at, status }) => status !== 429 && at > Date.now() - 1000).length;
@@ -78,7 +119,7 @@ export async function serveBank(bank, body, request, response) {
   const mode = bank.plan.shift() ?? bank.mode;
   if (mode === "поздно") return move(bank, call);
   if (mode === "молчит") return;
-  await wait(bank.delay);
+  await pause(bank.delay);
   if (mode === "отказывает") return reply(500, { error: "Банк сломался" });
   if (bank.closed.has(call.payment)) return reply(422, { error: "Карта закрыта, деньги на неё не вернуть" });
   await bank.gate;

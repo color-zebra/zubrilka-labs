@@ -1,0 +1,74 @@
+import type { Tx } from '../db/index.ts';
+import { TAKE_SECONDS } from '../times.ts';
+
+/** Виды отложенных дел и что для каждого нужно. */
+export interface Payloads {
+  /** Вернуть залог: номер строки из таблицы refunds. */
+  refund: { refundId: number };
+}
+export type Kind = keyof Payloads;
+
+export interface Job<K extends Kind = Kind> {
+  id: number;
+  kind: K;
+  payload: Payloads[K];
+  /** Сколько раз уже не вышло. */
+  tries: number;
+  /** Какое это взятие по счёту: по нему узнают опоздавшего. */
+  takeNo: number;
+}
+
+export class JobsTable {
+  constructor(private readonly tx: Tx) {}
+
+  /** Записать дело на потом. Транзакция не состоится — не будет и задания. */
+  async add<K extends Kind>(kind: K, payload: Payloads[K]) {
+    await this.tx.query(
+      'INSERT INTO jobs (kind, payload) VALUES ($1, $2)',
+      [kind, payload],
+    );
+  }
+
+  /** Берёт задание на время: «взято до». Не успели к сроку — задание снова ничьё. */
+  async next(): Promise<Job | undefined> {
+    const { rows } = await this.tx.query(
+      `UPDATE jobs SET take_no = take_no + 1,
+              taken_until = now() + make_interval(secs => $1)
+       WHERE id = ANY(ARRAY(
+         SELECT id FROM jobs
+         WHERE state = 'waiting' AND (taken_until IS NULL OR taken_until < now())
+         ORDER BY tries, id
+         LIMIT 1
+         FOR UPDATE SKIP LOCKED
+       ))
+       RETURNING id, kind, payload, tries, take_no AS "takeNo"`,
+      [TAKE_SECONDS],
+    );
+    return rows[0];
+  }
+
+  async markDone({ id, takeNo }: Job) {
+    await this.tx.query(
+      "UPDATE jobs SET state = 'done' WHERE id = $1 AND take_no = $2",
+      [id, takeNo],
+    );
+  }
+
+  /** Не вышло: снимаем «взято до», чтобы задание взяли снова. */
+  async countTry({ id, takeNo }: Job, error: string) {
+    await this.tx.query(
+      `UPDATE jobs SET tries = tries + 1, last_error = $3, taken_until = NULL
+       WHERE id = $1 AND take_no = $2`,
+      [id, takeNo, error],
+    );
+  }
+
+  /** Дело ещё идёт: «взято до» сдвигается вперёд. */
+  async prolong({ id, takeNo }: Job) {
+    await this.tx.query(
+      `UPDATE jobs SET taken_until = now() + make_interval(secs => $3)
+       WHERE id = $1 AND take_no = $2`,
+      [id, takeNo, TAKE_SECONDS],
+    );
+  }
+}

@@ -23,8 +23,9 @@ const HELP = `Команды лаборатории (перед каждой —
   mail молчит      то же для почты
 
   checkout 7 1000  принять квартиру у гостя с бронью 7 и удержать 1000 рублей (уроки 3-*)
+  release 7        хозяин передумал удерживать: вернуть остаток
   jobs             что в таблице заданий
-  bank             книга банка; bank молчит — переключить: отвечает, медлит, молчит, отказывает, поздно
+  bank             книга банка; bank молчит — переключить: отвечает, медлит, молчит, отказывает, поздно; bank события дважды — как он рассказывает о возвратах
   workers          что с исполнителями; workers 2 — держать двоих; workers убить, заморозить, разбудить, остановить
 
 Уроки: ${lessons.join(", ")}`;
@@ -113,7 +114,7 @@ async function stopServer() {
 }
 
 /** Приборы нужны, когда сервер болеет, сборка и тесты — когда он считает не то, а задания и банк — когда теряет дела. */
-const ONLY = { load: "1", profile: "1", heap: "1", build: "2", test: "2", checkout: "3", jobs: "3", bank: "3", workers: "3" };
+const ONLY = { load: "1", profile: "1", heap: "1", build: "2", test: "2", checkout: "3", release: "3", jobs: "3", bank: "3", workers: "3" };
 async function checkPracticum(command) {
   const lesson = await currentLesson();
   if (!ONLY[command] || !lesson || lesson.startsWith(ONLY[command])) return;
@@ -142,8 +143,9 @@ try {
   else if (command === "addresses") await neighbor("addresses", "Сервис адресов", first);
   else if (command === "mail") await neighbor("mail", "Почта", first);
   else if (command === "checkout") await (await import("./gauges.mjs")).checkOut(first, second);
+  else if (command === "release") await (await import("./gauges.mjs")).release(first);
   else if (command === "jobs") await (await import("./gauges.mjs")).showJobs();
-  else if (command === "bank") await (await import("./gauges.mjs")).bank(first?.normalize("NFC"), second);
+  else if (command === "bank") await (await import("./gauges.mjs")).bank(first?.normalize("NFC"), second?.normalize("NFC"));
   else if (command === "workers") await (await import("./gauges.mjs")).workers(first?.normalize("NFC"), second);
   else if (command === "selftest") {
     if (first?.normalize("NFC") === "отпечатки") console.log((await import("./sums.mjs")).countSums().join("\n"));

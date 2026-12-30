@@ -61,8 +61,8 @@ export const worker = (what, n) => keeper(`POST /workers/${what}?n=${n}`);
 export const openTransactions = async () =>
   (await query("SELECT count(*)::integer AS n FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'worker' AND xact_start IS NOT NULL"))[0].n;
 
-const waitingForLock = async () =>
-  (await query("SELECT count(*)::integer AS n FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'worker' AND wait_event_type = 'Lock'"))[0].n;
+const waitingForLock = async (who = "worker") =>
+  (await query("SELECT count(*)::integer AS n FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1 AND wait_event_type = 'Lock'", [who]))[0].n;
 
 /**
  * Таблица, которая пожила: через неё прошли тысячи заданий, их убрали, и статистика помнит её пустой. На такой база
@@ -105,6 +105,30 @@ export async function takeAway(jobId, work) {
     // Дать подойти к замку и самой записи, а не только продлению.
     await new Promise((resolve) => setTimeout(resolve, 150));
     await db.query("COMMIT");
+  } finally {
+    await db.end();
+  }
+}
+
+/** Событие банка от имени самого банка. */
+export const sendEvent = (event) => post("/bank/events", event, { timeout: 8000 });
+export const event = (id, refundId, version, type, amount) => ({ id, refundId, version, type, amount });
+/** Сколько гость получил по этому возврату, если верить записям «Ключа». */
+export const received = async (refundId) => (await query("SELECT -coalesce(sum(amount), 0)::integer AS sum FROM money WHERE refund_id = $1", [refundId]))[0].sum;
+
+/** Несколько просьб к серверу в один миг: lock запирает таблицу или строку, просьбы по очереди упираются в замок, и он открывается. */
+export async function atOnce(lock, asks) {
+  const db = await connect();
+  try {
+    await db.query("BEGIN");
+    await db.query(lock);
+    const answers = [];
+    for (const [i, send] of asks.entries()) {
+      answers.push(send());
+      await until(async () => (await waitingForLock("server")) > i, 1500, 20);
+    }
+    await db.query("COMMIT");
+    return await Promise.all(answers);
   } finally {
     await db.end();
   }
