@@ -1,6 +1,7 @@
 // Чужие сервисы «Ключа»: адреса, почта и банк. Как им сегодня работать, говорит команда lab или проверка.
 // Первая часть адреса — чей это сервис (student или selftest): у самопроверки свои соседи и свои настройки.
 import { createServer } from "node:http";
+import { closeBank, newBank, serveBank, setBank, showBank } from "./ledger.mjs";
 
 /** Как ведёт себя сервис. Слова — те же, что в командах ученика. */
 export const MODES = ["отвечает", "молчит", "замолкает", "обрывает", "отказывает"];
@@ -10,7 +11,7 @@ const worlds = new Map();
 function worldOf(name) {
   if (!worlds.has(name)) {
     const service = () => ({ mode: "отвечает", delay: 0, total: 0, open: new Set(), left: 0 });
-    worlds.set(name, { addresses: service(), mail: service(), bank: { ...service(), open: new Set(), delay: 1500 }, letters: [] });
+    worlds.set(name, { addresses: service(), mail: service(), bank: { ...service(), open: new Set(), delay: 1500 }, letters: [], ledger: newBank() });
   }
   return worlds.get(name);
 }
@@ -61,9 +62,14 @@ async function serve(world, name, request, response, url) {
 
 createServer(async (request, response) => {
   const url = new URL(request.url, "http://neighbors");
-  const [, owner, name] = url.pathname.split("/");
+  const [, owner, name, part] = url.pathname.split("/");
   if (!owner || !name) return send(response, 404, { error: "Нет такого адреса" });
   const world = worldOf(owner);
+  if (name === "bank" && part === "refunds" && request.method === "POST") return serveBank(world.ledger, await readBody(request).catch(() => null), request, response);
+  if (name === "ledger") {
+    if (request.method === "POST") setBank(world.ledger, await readBody(request));
+    return send(response, 200, showBank(world.ledger));
+  }
   if (ANSWERS[name]) return serve(world, name, request, response, url);
   if (name === "state") {
     const show = ({ mode, delay, total, open, left }) => ({ mode, delay, total, open: open.size, left });
@@ -79,6 +85,7 @@ createServer(async (request, response) => {
   }
   if (name === "reset") {
     for (const { open } of [world.addresses, world.mail, world.bank]) for (const { response: waiting } of open) waiting.destroy();
+    closeBank(world.ledger);
     worlds.delete(owner);
     return send(response, 200, { ok: true });
   }

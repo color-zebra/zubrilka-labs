@@ -1,0 +1,47 @@
+import type { Tx } from '../db/index.ts';
+
+export interface Booking {
+  id: number;
+  guestName: string;
+  /** Залог, рублей. */
+  deposit: number;
+  /** Сколько удержали за поломку. */
+  withheld: number;
+  /** Номер платежа, которым гость внёс залог. */
+  payment: string;
+  /** Когда хозяин принял квартиру. null — ещё не принял. */
+  checkedOutAt: Date | null;
+}
+
+const FIELDS = `
+  id, guest_name AS "guestName", deposit, withheld, payment,
+  checked_out_at AS "checkedOutAt"`;
+
+export class BookingsTable {
+  constructor(private readonly tx: Tx) {}
+
+  async find(id: number): Promise<Booking | undefined> {
+    const { rows } = await this.tx.query(
+      `SELECT ${FIELDS} FROM bookings WHERE id = $1`,
+      [id],
+    );
+    return rows[0];
+  }
+
+  /** То же, но запирает строку: пока транзакция не кончится, бронь никто не изменит. */
+  async lock(id: number): Promise<Booking | undefined> {
+    const { rows } = await this.tx.query(
+      `SELECT ${FIELDS} FROM bookings WHERE id = $1 FOR UPDATE`,
+      [id],
+    );
+    return rows[0];
+  }
+
+  async setCheckedOut(id: number, withheld: number) {
+    await this.tx.query(
+      `UPDATE bookings SET checked_out_at = now(), withheld = $2
+       WHERE id = $1`,
+      [id, withheld],
+    );
+  }
+}

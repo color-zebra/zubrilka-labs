@@ -1,0 +1,58 @@
+// Общее для проверок третьего практикума: возвраты, задания, исполнители и книга банка.
+import { query } from "./db.mjs";
+import { rub, whileFailing } from "./design.mjs";
+import { get, keeper, neighbors, post } from "./http.mjs";
+import { until } from "./measure.mjs";
+
+export { rub, whileFailing };
+export const ok = ({ status }) => status === 200 || status === 201;
+/** Ответ сервера словами: «500» или «нет ответа за 5 с». */
+export const answer = ({ status, body, error }) => (status ? `${status}${body?.title || body?.message ? ` «${body.title ?? body.message}»` : ""}` : `«нет ответа: ${error}»`);
+
+export const setBank = (settings) => neighbors("ledger", settings);
+/** Книга банка: calls — кто звонил, entries — какие деньги ушли на самом деле. */
+export const ledger = () => neighbors("ledger");
+/** Ждёт, пока в банк позвонят столько раз. false — не дождались. */
+export const calls = (count, ms = 5000) => until(async () => (await ledger()).calls.length >= count, ms, 30);
+/** Ждёт, пока кто-нибудь висит на звонке. */
+export const onCall = (count = 1, ms = 5000) => until(async () => (await ledger()).open >= count, ms, 30);
+
+export const checkout = (id, withhold, options) => post(`/bookings/${id}/checkout`, withhold === undefined ? {} : { withhold }, options);
+export const depositPage = async (id) => (await get(`/bookings/${id}/deposit`)).body;
+export const booking = async (id) => (await query("SELECT * FROM bookings WHERE id = $1", [id]))[0];
+export const refundsOf = (id) => query("SELECT * FROM refunds WHERE booking_id = $1 ORDER BY id", [id]);
+export const jobs = () => query("SELECT * FROM jobs ORDER BY id");
+
+/** Возврат прямо в базе, мимо сервера: квартиру приняли, задание записано. Так задание проверяется само, без прошлых. */
+export async function putRefund(id, withheld = 0) {
+  const [row] = await query(
+    `WITH b AS (UPDATE bookings SET checked_out_at = now(), withheld = $2 WHERE id = $1 RETURNING id, deposit, payment),
+          r AS (INSERT INTO refunds (booking_id, amount) SELECT id, deposit - $2 FROM b RETURNING id, amount),
+          j AS (INSERT INTO jobs (kind, payload) SELECT 'refund', jsonb_build_object('refundId', id) FROM r RETURNING id)
+     SELECT b.payment, r.id AS "refundId", r.amount, j.id AS "jobId" FROM b, r, j`,
+    [id, withheld],
+  );
+  return { booking: id, ...row };
+}
+
+/** Ждёт, пока сделают все задания. false — не дождались. */
+export const allDone = (ms = 6000) => until(async () => (await jobs()).every(({ state }) => state === "done"), ms);
+
+/** Что ушло гостям и что должно было уйти. Первое расхождение — словами, иначе null. */
+export async function moneyProblem(refunds) {
+  const { entries } = await ledger();
+  for (const { booking: id, payment, amount } of refunds) {
+    const mine = entries.filter((entry) => entry.payment === payment);
+    const sum = mine.reduce((total, entry) => total + entry.amount, 0);
+    if (mine.length === 0) return `  Бронь ${id}: гостю надо вернуть ${rub(amount)}, а банк денег не отдавал.`;
+    if (mine.length > 1) return `  Бронь ${id}: гостю надо вернуть ${rub(amount)}, а банк отдал деньги ${mine.length} раза, всего ${rub(sum)}.`;
+    if (sum !== amount) return `  Бронь ${id}: гостю надо вернуть ${rub(amount)}, а банк отдал ${rub(sum)}.`;
+  }
+  return null;
+}
+
+export const setWorkers = async (count) => {
+  await keeper(`POST /workers?count=${count}`);
+  return until(async () => (await keeper("GET /workers")).filter(({ state }) => state === "running").length === count, 15_000);
+};
+export const worker = (what, n) => keeper(`POST /workers/${what}?n=${n}`);

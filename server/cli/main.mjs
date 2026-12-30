@@ -1,6 +1,6 @@
 // Команда лаборатории: docker compose run --rm lab <команда> [урок] [задание]
 import { readFileSync } from "node:fs";
-import { checkTask, freshServer, loadLesson, solutionFile } from "./check.mjs";
+import { calm, checkTask, freshServer, loadLesson, solutionFile } from "./check.mjs";
 import { lessons, makeDir, putCode } from "./code.mjs";
 import { currentLesson, openDatabase } from "./db.mjs";
 import { keeper, neighbors, setNeighbor } from "./http.mjs";
@@ -22,6 +22,10 @@ const HELP = `Команды лаборатории (перед каждой —
   addresses молчит переключить чужой сервис: отвечает, молчит, замолкает, обрывает, отказывает
   mail молчит      то же для почты
 
+  jobs             что в таблице заданий (уроки 3-*)
+  bank             книга банка; bank молчит — переключить: отвечает, молчит, отказывает, поздно
+  workers          что с исполнителями; workers 2 — держать двоих; workers убить, заморозить, разбудить, остановить
+
 Уроки: ${lessons.join(", ")}`;
 
 function getLesson(value) {
@@ -36,6 +40,7 @@ function getTask({ tasks }, value) {
 }
 
 async function open(lesson) {
+  if (lesson.startsWith("3")) await calm();
   await openDatabase(lesson, console.log);
   await neighbors("reset", {}).catch(() => {});
   const saved = putCode(lesson);
@@ -80,7 +85,9 @@ async function check(lesson, taskArg) {
   }
   if (numbers.length > 1) console.log(`\nРешено ${solved} из ${numbers.length}.`);
   // Проверки второго практикума меняют цены и скидки. Вернём базу к началу урока, чтобы на страницах было то, о чём пишет текст.
-  if (lesson.startsWith("2")) {
+  // Проверки третьего убивают исполнителей и ссорят сервер с банком: вернём одного исполнителя и здоровый банк.
+  if (!lesson.startsWith("1")) {
+    if (lesson.startsWith("3")) await calm();
     await openDatabase(lesson);
     await freshServer();
   }
@@ -104,8 +111,8 @@ async function stopServer() {
   console.log("Сервер запущен снова.");
 }
 
-/** Приборы нужны, когда сервер болеет, а сборка и тесты — когда он считает не то. */
-const ONLY = { load: "1", profile: "1", heap: "1", build: "2", test: "2" };
+/** Приборы нужны, когда сервер болеет, сборка и тесты — когда он считает не то, а задания и банк — когда теряет дела. */
+const ONLY = { load: "1", profile: "1", heap: "1", build: "2", test: "2", jobs: "3", bank: "3", workers: "3" };
 async function checkPracticum(command) {
   const lesson = await currentLesson();
   if (!ONLY[command] || !lesson || lesson.startsWith(ONLY[command])) return;
@@ -133,9 +140,12 @@ try {
   else if (command === "stop-server") await stopServer();
   else if (command === "addresses") await neighbor("addresses", "Сервис адресов", first);
   else if (command === "mail") await neighbor("mail", "Почта", first);
+  else if (command === "jobs") await (await import("./gauges.mjs")).showJobs();
+  else if (command === "bank") await (await import("./gauges.mjs")).bank(first?.normalize("NFC"), second);
+  else if (command === "workers") await (await import("./gauges.mjs")).workers(first?.normalize("NFC"), second);
   else if (command === "selftest") {
     if (first?.normalize("NFC") === "отпечатки") console.log((await import("./sums.mjs")).countSums().join("\n"));
-    else ok = await (await import("./selftest.mjs")).selftest(/^[12]$/.test(first) ? first : first && getLesson(first), second && Number(second), Number(third ?? 1));
+    else ok = await (await import("./selftest.mjs")).selftest(/^[123]$/.test(first) ? first : first && getLesson(first), second && Number(second), Number(third ?? 1));
   }
   else {
     if (command && command !== "help") console.log(`Команды «${command}» нет.\n`);
