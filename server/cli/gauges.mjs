@@ -8,7 +8,7 @@ const rub = (value) => String(value).replace(/\B(?=(\d{3})+$)/g, " ");
 const ago = (ms) => (ms < 90_000 ? `${Math.max(0, Math.round(ms / 1000))} с` : ms < 5_400_000 ? `${Math.round(ms / 60_000)} мин` : `${Math.round(ms / 3_600_000)} ч`);
 
 /** Таблица ровными столбцами: первая строка — заголовок. */
-function table(rows) {
+export function table(rows) {
   const widths = rows[0].map((_, i) => Math.max(...rows.map((row) => String(row[i]).length)));
   for (const row of rows) console.log(`  ${row.map((cell, i) => String(cell).padEnd(widths[i])).join("  ").trimEnd()}`);
 }
@@ -45,7 +45,7 @@ export async function retry(id) {
 
 const EVENTS = { обычно: "рассказывает о каждом возврате по разу", дважды: "присылает события дважды и не по порядку", нет: "ничего не рассказывает" };
 
-const STATES = { waiting: "ждёт", done: "сделано", review: "на разборе", dropped: "решили не делать" };
+const STATES = { waiting: "ждёт", done: "сделано", review: "на разборе", dropped: "решили не делать", moved: "в очереди" };
 const SHOWN = 15;
 const deed = ({ kind, payload }) => {
   const text = `${kind} ${Object.values(payload).join(" ")}`;
@@ -62,7 +62,7 @@ export async function showJobs() {
   );
   if (rows.length === 0) return console.log("Заданий нет.");
   const count = (state) => rows.filter((row) => row.state === state).length;
-  console.log(["waiting", "review", "dropped", "done"].filter(count).map((state) => `${STATES[state]}: ${count(state)}`).join(", "));
+  console.log(["waiting", "review", "dropped", "moved", "done"].filter(count).map((state) => `${STATES[state]}: ${count(state)}`).join(", "));
   const what = ({ state, taken, pause }) => {
     if (state !== "waiting") return STATES[state];
     if (taken > 0) return `взято ещё на ${ago(taken)}`;
@@ -74,6 +74,17 @@ export async function showJobs() {
     ...rows.slice(0, SHOWN).map((row) => [row.id, deed(row), what(row), row.tries, row.take_no, ago(row.age), (row.last_error ?? "").slice(0, 60)]),
   ]);
   if (rows.length > SHOWN) console.log(`  …и ещё ${rows.length - SHOWN}`);
+}
+
+/** Письма, которые почта приняла: кому и сколько раз одно и то же. */
+export async function showMail() {
+  const letters = await neighbors("letters");
+  if (letters.length === 0) return console.log("Писем не было.");
+  const same = new Map();
+  for (const { to, text } of letters) same.set(`${to}\n${text}`, (same.get(`${to}\n${text}`) ?? 0) + 1);
+  console.log(`Писем: ${letters.length}`);
+  table([["кому", "раз", "письмо"], ...[...same].slice(-SHOWN).map(([key, count]) => [key.split("\n")[0], count, key.split("\n")[1]])]);
+  if (same.size > SHOWN) console.log(`  …и ещё ${same.size - SHOWN}`);
 }
 
 const MODES = {
@@ -101,20 +112,74 @@ export async function bank(mode, how) {
     await neighbors("ledger", mode === "медлит" ? { mode: "отвечает", delay: 4000 } : { mode, delay: 100 });
     return console.log(`Банк теперь ${MODES[mode]}.`);
   }
-  const { mode: now, delay, calls, entries, sent, refused } = await neighbors("ledger");
-  console.log(`Банк ${MODES[delay > 1000 ? "медлит" : now]}. Звонков: ${calls.length}, отдал деньги ${times(entries.length)}, всего ${rub(entries.reduce((sum, { amount }) => sum + amount, 0))} ₽.`);
+  const { mode: now, delay, calls, entries, charges, sent, refused } = await neighbors("ledger");
+  const gave = charges.length && !entries.length ? "" : `, отдал деньги ${times(entries.length)}, всего ${rub(entries.reduce((sum, { amount }) => sum + amount, 0))} ₽`;
+  console.log(`Банк ${MODES[delay > 1000 ? "медлит" : now]}. Звонков: ${calls.length}${gave}.`);
+  if (charges.length) console.log(`Списал с гостей: ${times(charges.length)}, всего ${rub(charges.reduce((sum, { amount }) => sum + amount, 0))} ₽. Вернул из них ${rub(charges.reduce((sum, { returned }) => sum + returned, 0))} ₽.`);
   if (calls.length === 0) return;
   const done = (call) => (call.ended ? (typeof call.status === "number" ? `ответил ${call.status}` : "не дождались ответа") : "ещё на линии");
-  const paid = (call) => entries.some(({ payment, at }) => payment === call.payment && at >= call.at && (!call.ended || at <= call.ended));
+  const during = (call) => ({ at, payment }) => payment === call.payment && at >= call.at && (!call.ended || at <= call.ended);
+  const money = (call) => {
+    if (call.what === "returns") return call.status === 200 ? "вернул" : "—";
+    if (call.what === "charges") return charges.some(during(call)) ? "списал" : "—";
+    return entries.some(during(call)) ? "ушли" : "—";
+  };
   if (calls.length > SHOWN) console.log(`  Последние ${SHOWN}:`);
   table([
     ["звонок", "платёж", "рублей", "ключ", "чем кончился", "деньги"],
-    ...calls.slice(-SHOWN).map((call) => [call.n, call.payment ?? "—", call.amount === null ? "—" : rub(call.amount), call.key ?? "нет", done(call), paid(call) ? "ушли" : "—"]),
+    ...calls.slice(-SHOWN).map((call) => [call.n, call.payment ?? "—", call.amount === null ? "—" : rub(call.amount), call.key ?? "нет", done(call), money(call)]),
   ]);
   // Сверка: книга банка и то, что «Ключ» записал у себя со слов банка.
   if (sent === 0) return;
   const [{ sum }] = await query("SELECT -coalesce(sum(amount), 0)::integer AS sum FROM money");
   console.log(`Событий прислал: ${sent}${refused ? `, не приняли ${times(refused)}` : ""}. «Ключ» по ним записал, что гости получили ${rub(sum)} ₽.`);
+}
+
+const LOCKS = { отвечает: "отвечает как обычно", молчит: "берёт трубку и молчит, кодов не выдаёт", отказывает: "отвечает ошибкой 500", поздно: "код выдаёт сразу, а ответить не успевает", пусто: "говорит, что свободных кодов нет" };
+
+export async function locks(mode) {
+  if (mode) {
+    if (!LOCKS[mode]) throw new Stop(`Как работать сервису замков? Например: lab locks молчит. Варианты: ${Object.keys(LOCKS).join(", ")}.`);
+    await neighbors("locks", { mode });
+    return console.log(`Сервис замков теперь ${LOCKS[mode]}.`);
+  }
+  const { mode: now, calls, codes } = await neighbors("locks");
+  console.log(`Сервис замков ${LOCKS[now]}. Звонков: ${calls.length}.`);
+  if (codes.length) table([["операция", "код", "дверь"], ...codes.slice(-SHOWN).map(({ ref, code, live }) => [ref, code, live ? "открывает" : "погашен"])]);
+}
+
+/** Поздний гость бронирует дом на сегодня: что он видит, пока идёт операция. */
+export async function stay(flat) {
+  if (!/^\d+$/.test(flat ?? "") || flat < 1 || flat > 400) throw new Stop("Назовите квартиру, от 1 до 400: lab stay 7");
+  const { status, body, error } = await post("/stays", {
+    flatId: Number(flat), guestName: "Полина", guestEmail: `late${flat}@example.com`, card: `card-${flat}`, checkIn: "2032-02-13", checkOut: "2032-02-14", price: 9000,
+  });
+  if (status !== 202) throw new Stop(status ? `Ответ сервера: ${status} ${JSON.stringify(body)}` : `Сервер не ответил: ${error}.`);
+  const began = Date.now();
+  let seen = "";
+  while (Date.now() - began < 10_000) {
+    const page = (await get(`/stays/${body.id}`)).body;
+    if (page?.text && page.text !== seen) console.log(`${seconds(Date.now() - began).padStart(4)} с  ${seen = page.text}${page.code ? `: ${page.code}` : ""}`);
+    if (page?.state === "done" || page?.state === "cancelled") return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  console.log("Прошло десять секунд, на экране гостя всё то же. Что с операцией: lab stays");
+}
+
+export async function stays() {
+  const rows = await query("SELECT *, extract(epoch FROM clock_timestamp() - deadline) * 1000 AS over FROM stays ORDER BY id DESC LIMIT 15");
+  if (rows.length === 0) return console.log("Операций нет.");
+  const { charges } = await neighbors("ledger");
+  const { codes } = await neighbors("locks");
+  const final = ({ state }) => state === "done" || state === "cancelled";
+  table([
+    ["№", "квартира", "состояние", "списано", "вернули", "действует кодов", "срок"],
+    ...rows.toReversed().map((row) => {
+      const mine = charges.filter(({ payment }) => payment === row.card);
+      const sum = (field) => rub(mine.reduce((total, one) => total + one[field], 0));
+      return [row.id, row.flat_id, row.state, sum("amount"), sum("returned"), codes.filter(({ ref, live }) => live && ref === `stay-${row.id}`).length, final(row) ? "—" : row.over > 0 ? `вышел ${ago(row.over)} назад` : `ещё ${ago(-row.over)}`];
+    }),
+  ]);
 }
 
 const NAMES = { running: "работает", starting: "запускается", frozen: "заморожен", gone: "нет его" };

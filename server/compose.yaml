@@ -24,6 +24,19 @@ services:
     volumes:
       - ./app:/app:ro
 
+  # Нужен одному уроку, 3-5: docker compose up -d --wait redis. Под очередью он не кэш: ничего не выбрасывает и пишет на диск.
+  # Сервер ходит к нему через посредника среди соседей: тот по команде рвёт связь.
+  redis:
+    profiles: [redis, selftest]
+    image: redis:8.12.2@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71
+    command: redis-server --appendonly yes --maxmemory 64mb --maxmemory-policy noeviction
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
   # Сервер «Ключа». Код — в workspace/server/src, после сохранения перезапускается сам. Запускает его надзиратель, app/keeper.mjs.
   server: &server
     build: ./image
@@ -38,6 +51,7 @@ services:
       PGPASSWORD: postgres
       PGDATABASE: klyuch
       NEIGHBORS_URL: http://neighbors:4000/student
+      REDIS_URL: redis://neighbors:6379/0
     volumes:
       - ./app:/app:ro
       - ./workspace:/workspace:ro
@@ -59,6 +73,7 @@ services:
       <<: *server-environment
       PGDATABASE: klyuch_selftest
       NEIGHBORS_URL: http://neighbors:4000/selftest
+      REDIS_URL: redis://neighbors:6380/1
     volumes:
       - ./app:/app:ro
       - selftest:/workspace:ro

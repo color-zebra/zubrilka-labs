@@ -47,9 +47,15 @@ export async function calm(count = 1) {
   await keeper(`POST /workers?count=${count}`);
 }
 
+/** Очередь BullMQ чистая, а Redis на месте. Нужно одному уроку, остальные о Redis не знают. */
+export async function cleanQueue({ redis }) {
+  if (redis) await (await import("./redis.mjs")).clean();
+}
+
 /** Одно задание: список замечаний, пустой — верно. */
 export async function checkTask(lesson, task) {
   if (lesson.startsWith("3")) await calm(task.workers);
+  await cleanQueue(await loadLesson(lesson));
   await openDatabase(lesson);
   await keeper("POST /photos");
   await neighbors("reset", {});

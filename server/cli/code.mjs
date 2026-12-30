@@ -119,8 +119,9 @@ function putMethod(code, name, text) {
   const method = `${text.split("\n").map((line) => line && `  ${line}`).join("\n")}\n`;
   // Комментарий над методом уходит вместе с ним, если у нового есть свой.
   const comment = /^(\/\*\*|\/\/)/.test(text) ? "(?: {2}(?:/\\*\\*|//)[^\\n]*\\n)?" : "";
-  const old = new RegExp(`${comment}(?: {2}@\\w+\\([^\\n]*\\)\\n)${text.startsWith("@") ? "+" : "*"} {2}(?:private )?(?:async )?${name}\\([\\s\\S]*?\\n {2}\\}\\n`);
-  const end = code.lastIndexOf("}");
+  const old = new RegExp(`${comment}(?: {2}@\\w+\\([^\\n]*\\)\\n)${text.startsWith("@") ? "+" : "*"} {2}(?:private )?(?:async )?${name}(?:<[^\\n(]*>)?\\([\\s\\S]*?\\n {2}\\}\\n`);
+  // Конец класса, а не файла: после класса эталон мог дописать константу.
+  const end = code.indexOf("\n}", code.search(/^(export )?class /m)) + 1;
   return old.test(code) ? code.replace(old, () => method) : `${code.slice(0, end)}\n${method}${code.slice(end)}`;
 }
 
@@ -179,7 +180,7 @@ export function putSolution(file, ...solutions) {
       const imports = text.split(/(?<=;)\n(?=import )/);
       const declaration = /^(?:export )?(?:async )?(?:const|let|function\*?|interface|type) (\w+)/m.exec(text);
       const field = /^(?:\/\*\*.*\*\/\n)?private (?:static )?(?:readonly )?(\w+)(?: = |: )[^\n]*;$/.exec(text);
-      const method = /^(?:private )?(?:async )?(\w+)\([^\n]*(?:\{|\($|$)/m.exec(text.replace(/^@.*\n/gm, ""));
+      const method = /^(?:private )?(?:async )?(\w+)(?:<[^\n(]*>)?\([^\n]*(?:\{|\($|$)/m.exec(text.replace(/^@.*\n/gm, ""));
       if (text.startsWith("import ")) for (const line of imports) code = putImport(code, line);
       else if (/^\w+\.on\(/.test(text)) code = putStatement(code, text);
       else if (field) code = putField(code, field[1], text);

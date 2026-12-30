@@ -22,6 +22,8 @@ export const newBank = (site) => ({
   /** Придержать все ответы, пока не отпустят: так проверка застаёт исполнителя посреди звонка. */
   gate: null, open: null,
   calls: [], entries: [],
+  /** Урок 3-6. Списания: { key, payment, amount, returned } — сколько взяли и сколько раз вернули. */
+  charges: [],
 });
 
 const send = (response, status, body, headers = {}) =>
@@ -42,8 +44,8 @@ export function setBank(bank, { mode, delay, limit, closed, broken, plan, hold, 
   }
 }
 
-export const showBank = ({ mode, delay, limit, calls, entries, events, sent, refused }) => ({
-  mode, delay, limit, entries, events, sent, refused,
+export const showBank = ({ mode, delay, limit, calls, entries, charges, events, sent, refused }) => ({
+  mode, delay, limit, entries, charges, events, sent, refused,
   calls: calls.map(({ response, ...call }) => call),
   open: calls.filter(({ ended }) => !ended).length,
 });
@@ -98,10 +100,48 @@ function move(bank, { payment, amount, key, refundId }) {
   return entry;
 }
 
-/** POST /bank/refunds — вернуть деньги: { payment, amount }, ключ повтора — в заголовке Idempotency-Key. */
-export async function serveBank(bank, body, request, response) {
+/** Списать деньги. Знакомый ключ второй раз ничего не списывает. */
+function take(bank, { payment, amount, key }) {
+  const known = key && bank.charges.find((charge) => charge.key === key);
+  if (known) return { id: known.id, repeat: true };
+  const charge = { id: `c-${bank.charges.length + 1}`, key, payment, amount, returned: 0, at: Date.now() };
+  bank.charges.push(charge);
+  return { id: charge.id };
+}
+
+/** Вернуть списанное. Списание ищут по ключу. Не было его или уже вернули — вернуть нечего, и это не ошибка. */
+function giveBack(bank, { key }) {
+  const charge = bank.charges.find((one) => one.key === key && one.returned === 0);
+  if (charge) charge.returned = charge.amount;
+  return { returned: charge?.amount ?? 0 };
+}
+
+/** Что банк умеет: адрес после /bank/ → само дело, годна ли просьба и чем он ясно отказывает. */
+const DEEDS = {
+  refunds: {
+    ok: ({ payment, amount }) => typeof payment === "string" && Number.isInteger(amount) && amount > 0,
+    needs: "Нужны payment и amount: номер платежа и целая сумма в рублях",
+    act: (bank, call) => {
+      const { id, repeat } = move(bank, call);
+      return { id, repeat: Boolean(repeat) };
+    },
+    refuse: (bank, call) => bank.closed.has(call.payment) && [422, "Карта закрыта, деньги на неё не вернуть"],
+  },
+  charges: {
+    ok: ({ payment, amount }) => typeof payment === "string" && Number.isInteger(amount) && amount > 0,
+    needs: "Нужны payment и amount: номер карты и целая сумма в рублях",
+    act: take,
+    refuse: (bank, call) => bank.closed.has(call.payment) && [402, "Карта отклонена"],
+  },
+  returns: { ok: ({ key }) => Boolean(key), needs: "Нужен ключ списания в заголовке Idempotency-Key", act: giveBack, refuse: () => null },
+};
+export const bankKnows = (deed) => deed in DEEDS;
+
+/** POST /bank/refunds — вернуть залог, /charges — списать, /returns — вернуть списанное. Ключ повтора — в заголовке Idempotency-Key. */
+export async function serveBank(bank, what, body, request, response) {
+  const deed = DEEDS[what];
   const call = {
-    n: bank.calls.length + 1, payment: body?.payment ?? null, amount: body?.amount ?? null, refundId: body?.refundId ?? null,
+    n: bank.calls.length + 1, what, payment: body?.payment ?? null, amount: body?.amount ?? null, refundId: body?.refundId ?? null,
     key: request.headers["idempotency-key"] ?? null, at: Date.now(), ended: null, status: null, response,
   };
   bank.calls.push(call);
@@ -118,17 +158,17 @@ export async function serveBank(bank, body, request, response) {
     const recent = bank.calls.filter(({ at, status }) => status !== 429 && at > Date.now() - 1000).length;
     if (recent > bank.limit) return reply(429, { error: "Слишком часто" }, { "retry-after": "1" });
   }
-  if (typeof call.payment !== "string" || !Number.isInteger(call.amount) || call.amount <= 0) return reply(400, { error: "Нужны payment и amount: номер платежа и целая сумма в рублях" });
+  if (!deed.ok(call)) return reply(400, { error: deed.needs });
   const mode = bank.plan.shift() ?? bank.mode;
   if (mode === "часто") return reply(429, { error: "Слишком часто" }, { "retry-after": "1" });
-  if (mode === "поздно") return move(bank, call);
+  const refusal = deed.refuse(bank, call);
+  if (mode === "поздно") return refusal || deed.act(bank, call);
   if (mode === "молчит") return;
   await pause(bank.delay);
   if (mode === "отказывает" || bank.broken.has(call.payment)) return reply(500, { error: "Банк сломался" });
-  if (bank.closed.has(call.payment)) return reply(422, { error: "Карта закрыта, деньги на неё не вернуть" });
+  if (refusal) return reply(refusal[0], { error: refusal[1] });
   await bank.gate;
   // Кто не дождался, тот ушёл раньше, чем банк успел что-то сделать.
   if (response.destroyed) return;
-  const { id, repeat } = move(bank, call);
-  reply(200, { id, repeat: Boolean(repeat) });
+  reply(200, deed.act(bank, call));
 }

@@ -1,6 +1,6 @@
 // Команда лаборатории: docker compose run --rm lab <команда> [урок] [задание]
 import { readFileSync } from "node:fs";
-import { calm, checkTask, freshServer, loadLesson, solutionFile } from "./check.mjs";
+import { calm, checkTask, cleanQueue, freshServer, loadLesson, solutionFile } from "./check.mjs";
 import { lessons, makeDir, putCode } from "./code.mjs";
 import { currentLesson, openDatabase } from "./db.mjs";
 import { keeper, neighbors, setNeighbor } from "./http.mjs";
@@ -28,6 +28,11 @@ const HELP = `Команды лаборатории (перед каждой —
   retry 3          запустить задание с разбора заново
   bank             книга банка; bank молчит — переключить: отвечает, медлит, молчит, отказывает, поздно;
                    bank события дважды — как он рассказывает о возвратах; bank закрыть 7 — закрыть карту гостя с бронью 7
+  mail             кому какие письма ушли (уроки 3-*)
+  queue            что в очереди BullMQ (урок 3-5)
+  stay 7           поздний гость бронирует квартиру 7 (урок 3-6); stays — что с операциями
+  locks            какие коды выдал сервис замков; locks молчит — переключить: отвечает, молчит, отказывает, поздно, пусто
+  redis упал       оборвать связь с Redis; redis работает — вернуть
   workers          что с исполнителями; workers 2 — держать двоих; workers убить, заморозить, разбудить, остановить
 
 Уроки: ${lessons.join(", ")}`;
@@ -44,7 +49,11 @@ function getTask({ tasks }, value) {
 }
 
 async function open(lesson) {
+  // Сначала очередь: не поднят Redis — скажем сразу и ничего не тронем.
+  const config = await loadLesson(lesson);
+  await cleanQueue(config);
   if (lesson.startsWith("3")) await calm();
+  await cleanQueue(config);
   await openDatabase(lesson, console.log);
   await neighbors("reset", {}).catch(() => {});
   const saved = putCode(lesson);
@@ -92,6 +101,7 @@ async function check(lesson, taskArg) {
   // Проверки третьего убивают исполнителей и ссорят сервер с банком: вернём одного исполнителя и здоровый банк.
   if (!lesson.startsWith("1")) {
     if (lesson.startsWith("3")) await calm();
+    await cleanQueue(config);
     await openDatabase(lesson);
     await freshServer();
   }
@@ -106,6 +116,13 @@ async function neighbor(service, name, mode) {
   console.log(`${name} теперь ${wanted}.`);
 }
 
+async function redis(mode) {
+  const works = { упал: false, работает: true }[mode?.normalize("NFC")];
+  if (works === undefined) throw new Stop("Что сделать с Redis? Варианты: lab redis упал, lab redis работает.");
+  await neighbors("redis", { works });
+  console.log(works ? "Redis снова отвечает." : "Связь с Redis оборвана, новые соединения он не принимает.");
+}
+
 async function stopServer() {
   const result = await keeper("POST /stop");
   if (!result) throw new Stop("Сервер и так не работает. Журнал: docker compose logs server");
@@ -116,11 +133,11 @@ async function stopServer() {
 }
 
 /** Приборы нужны, когда сервер болеет, сборка и тесты — когда он считает не то, а задания и банк — когда теряет дела. */
-const ONLY = { load: "1", profile: "1", heap: "1", build: "2", test: "2", checkout: "3", release: "3", jobs: "3", retry: "3", bank: "3", workers: "3" };
+const ONLY = { load: "1", profile: "1", heap: "1", build: "2", test: "2", checkout: "3", release: "3", jobs: "3", retry: "3", bank: "3", workers: "3", queue: "3-5", redis: "3-5", stay: "3-6", stays: "3-6", locks: "3-6" };
 async function checkPracticum(command) {
   const lesson = await currentLesson();
   if (!ONLY[command] || !lesson || lesson.startsWith(ONLY[command])) return;
-  throw new Stop(`Команда ${command} — для уроков ${ONLY[command]}-*, а сейчас открыт урок ${lesson}: здесь она не нужна.`);
+  throw new Stop(`Команда ${command} — для ${ONLY[command].includes("-") ? `урока ${ONLY[command]}` : `уроков ${ONLY[command]}-*`}, а сейчас открыт урок ${lesson}: здесь она не нужна.`);
 }
 
 const [command, first, second, third] = process.argv.slice(2);
@@ -143,6 +160,9 @@ try {
   else if (command === "heap") await (await import("./heap.mjs")).heap(first?.normalize("NFC"));
   else if (command === "stop-server") await stopServer();
   else if (command === "addresses") await neighbor("addresses", "Сервис адресов", first);
+  else if (command === "mail" && !first && (await currentLesson())?.startsWith("3")) await (await import("./gauges.mjs")).showMail();
+  else if (command === "queue") await (await import("./redis.mjs")).showQueue();
+  else if (command === "redis") await redis(first);
   else if (command === "mail") await neighbor("mail", "Почта", first);
   else if (command === "checkout") await (await import("./gauges.mjs")).checkOut(first, second);
   else if (command === "release") await (await import("./gauges.mjs")).release(first);
@@ -150,6 +170,9 @@ try {
   else if (command === "jobs") await (await import("./gauges.mjs")).showJobs();
   else if (command === "bank") await (await import("./gauges.mjs")).bank(first?.normalize("NFC"), second?.normalize("NFC"));
   else if (command === "workers") await (await import("./gauges.mjs")).workers(first?.normalize("NFC"), second);
+  else if (command === "locks") await (await import("./gauges.mjs")).locks(first?.normalize("NFC"));
+  else if (command === "stay") await (await import("./gauges.mjs")).stay(first);
+  else if (command === "stays") await (await import("./gauges.mjs")).stays();
   else if (command === "selftest") {
     if (first?.normalize("NFC") === "отпечатки") console.log((await import("./sums.mjs")).countSums().join("\n"));
     else ok = await (await import("./selftest.mjs")).selftest(/^[123]$/.test(first) ? first : first && getLesson(first), second && Number(second), Number(third ?? 1));

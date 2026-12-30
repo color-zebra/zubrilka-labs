@@ -17,8 +17,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
-        # Практикумы — двумя заданиями рядом: по очереди вышло бы вдвое дольше.
-        practicum: [1, 2]
+        # Практикумы идут рядом: по очереди вышло бы в несколько раз дольше. Третий самый долгий, его варианты поделены пополам.
+        share:
+          - { practicum: 1, part: 1/1 }
+          - { practicum: 2, part: 1/1 }
+          - { practicum: 3, part: 1/2 }
+          - { practicum: 3, part: 2/2 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -31,10 +35,13 @@ jobs:
           docker compose up -d --wait postgres
           docker compose up -d neighbors server
           docker compose --profile selftest up -d server-selftest
+      - name: Поднять Redis, он нужен уроку 3-5
+        if: matrix.share.practicum == 3
+        run: docker compose up -d --wait redis
       - name: Эталоны, другие верные решения и неверные
-        run: docker compose run --rm -e LAB_VERBOSE=1 lab selftest ${{ matrix.practicum }}
+        run: docker compose run --rm -e LAB_VERBOSE=1 -e LAB_PART=${{ matrix.share.part }} lab selftest ${{ matrix.share.practicum }}
       - name: Путь ученика, первый практикум
-        if: matrix.practicum == 1
+        if: matrix.share.practicum == 1
         run: |
           docker compose run --rm lab start 1-1
           curl --fail --silent http://localhost:54400/health
@@ -52,7 +59,7 @@ jobs:
           docker compose run --rm lab stop-server
           docker compose run --rm lab reset
       - name: Путь ученика, второй практикум
-        if: matrix.practicum == 2
+        if: matrix.share.practicum == 2
         run: |
           docker compose run --rm lab start 2-1
           curl --fail --silent http://localhost:54400/health
@@ -66,6 +73,28 @@ jobs:
           curl --fail --silent http://klyuch.localhost:54400/about
           docker compose run --rm lab build
           docker compose run --rm lab test
+          docker compose run --rm lab reset
+      - name: Путь ученика, третий практикум
+        if: matrix.share.practicum == 3 && matrix.share.part == '1/2'
+        run: |
+          docker compose run --rm lab start 3-1
+          curl --fail --silent http://localhost:54400/health
+          if docker compose run --rm lab check 3-1 1; then exit 1; fi
+          docker compose run --rm lab solution 3-1 1
+          docker compose run --rm lab start 3-4
+          docker compose run --rm lab checkout 7 1000
+          docker compose run --rm lab jobs
+          docker compose run --rm lab bank
+          docker compose run --rm lab workers 2
+          docker compose run --rm lab start 3-5
+          docker compose run --rm lab mail
+          docker compose run --rm lab redis упал
+          docker compose run --rm lab redis работает
+          docker compose run --rm lab queue
+          docker compose run --rm lab start 3-6
+          docker compose run --rm lab stay 7
+          docker compose run --rm lab stays
+          docker compose run --rm lab locks
           docker compose run --rm lab reset
       - name: Журнал при ошибке
         if: failure()
