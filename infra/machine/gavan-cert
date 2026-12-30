@@ -1,7 +1,7 @@
 #!/bin/bash
 # Заказывает и продлевает справки сайта у удостоверяющего центра лаборатории. В жизни это certbot: папки и порядок работы те же.
 set -e
-home=/etc/gavan-cert
+home=${GAVAN_CERT_HOME:-/etc/gavan-cert}
 usage() {
   cat <<'TEXT'
 gavan-cert issue uborka.gavan.example [ещё имя …]   заказать справку на эти имена: одну на все

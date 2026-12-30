@@ -5,11 +5,12 @@ import { readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { root } from "./machines.mjs";
+import { sleep } from "./world.mjs";
 
 export const NAME = "uborka.gavan.example";
 
 /** Один запрос. Ошибка — тоже ответ: { error: "ECONNREFUSED" }. secure — по https и строго: верим только главному сертификату лаборатории. */
-export function call(path, { host, secure = false, port = secure ? 443 : 80, name = NAME, method = "GET", headers = {}, body, timeout = 10_000 } = {}) {
+export function call(path, { host, secure = false, port = secure ? 443 : 80, name = NAME, method = "GET", headers = {}, body, slow = 0, timeout = 10_000 + slow } = {}) {
   const began = Date.now();
   return new Promise((resolve) => {
     const done = (answer) => resolve({ status: 0, ms: Date.now() - began, ...answer });
@@ -31,7 +32,14 @@ export function call(path, { host, secure = false, port = secure ? 443 : 80, nam
       const timer = setTimeout(() => request.destroy(Object.assign(new Error(), { code: "ТИШИНА" })), timeout);
       request.on("close", () => clearTimeout(timer));
       request.on("error", (error) => done({ error: error.code ?? error.message, address }));
-      request.end(body);
+      if (!slow) return request.end(body);
+      // Медленная загрузка: снимок уходит по частям, как из лифта.
+      const step = Math.ceil(body.length / 20);
+      for (let at = 0; at < body.length && !request.destroyed; at += step) {
+        request.write(body.subarray(at, at + step));
+        await sleep(slow / 20);
+      }
+      request.end();
     })().catch((error) => done({ error: error.code ?? error.message }));
   });
 }

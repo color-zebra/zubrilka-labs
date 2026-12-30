@@ -1,0 +1,7 @@
+[Unit]
+Description=Сторож сертификата
+
+[Service]
+Type=oneshot
+User=stat
+ExecStart=/bin/bash /srv/storozh/storozh.sh

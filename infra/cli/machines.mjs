@@ -67,19 +67,18 @@ async function softReboot(role) {
   await settled(role);
 }
 
-export async function reset(lesson, roles = ROLES) {
+export async function reset(lesson) {
   stopPhones();
-  await everywhere(async (role) => {
-    await mustRoot(role, `${FAST ? "LAB_FAST=1 " : ""}bash ${LAB}/machine/reset.sh ${lesson}`);
-    await softReboot(role);
-  }, roles);
-  // Память посредника имён: у нового урока могут быть другие записи.
-  await run("sudo", ["unbound-control", "-c", "/etc/unbound/unbound.conf", "reload"]);
+  await everywhere((role) => mustRoot(role, `${FAST ? "LAB_FAST=1 " : ""}bash ${LAB}/machine/reset.sh ${lesson}`));
+  // Сначала сервер имён, и посредник забывает прошлый урок. Иначе программа, которая спросит имя при запуске, запомнит вчерашний адрес.
+  await softReboot("names");
+  await run("bash", [`${LAB}/machine/laptop-reset.sh`]);
+  await everywhere(softReboot, ROLES.filter((role) => role !== "names"));
   // Поломки, которые появляются уже на работающей машине.
   await everywhere(async (role) => {
     const script = `${LAB}/lessons/${lesson}/after/${role}.sh`;
     if (existsSync(script)) await mustRoot(role, `bash ${script}`);
-  }, roles);
+  });
   if (lesson === "1-3") await startPhones("rechnaya.gavan.example");
 }
 
