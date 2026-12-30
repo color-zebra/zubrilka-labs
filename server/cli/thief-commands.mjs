@@ -28,6 +28,8 @@ const HOW = "Например: lab send POST /codes phone=+79000000001";
 /** Один запрос к своему серверу. Чужих адресов команда не принимает: атакуем только себя. */
 export async function send([method, path, ...pairs]) {
   if (/^https?:|^\/\//i.test(path ?? "")) throw new Stop("Команда ходит только к серверу лаборатории на вашем компьютере. Назовите путь, без адреса сайта. " + HOW);
+  // Git Bash на Windows принимает «/codes» за папку и подставляет свою: «C:/Program Files/Git/codes».
+  if (/^[a-z]:[\\/]/i.test(path ?? "")) throw new Stop("Git Bash подменил путь: вместо /codes пришло что-то вроде C:/…/codes. Заведите команду lab так, как в уроке 4-1, вместе со словом MSYS_NO_PATHCONV=1.");
   if (!/^(GET|POST|PATCH|PUT|DELETE)$/.test(method ?? "") || !path?.startsWith("/")) throw new Stop(`Назовите метод и путь. ${HOW}`);
   const fields = pairs.map((pair) => {
     const at = pair.indexOf("=");

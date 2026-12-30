@@ -5,11 +5,11 @@ import { sleep } from "../../cli/world.mjs";
 import { address, emailOf, hourLater, inBatches, insider, lettersTo, nextHour, passed, range, said } from "../../cli/thief.mjs";
 import { swap } from "../swap.mjs";
 
-/** Квартира 8 принадлежит Игорю (2), квартира 31 — вору, который сдаёт жильё (131). */
+/** Квартира 8 принадлежит Игорю (2), квартира 32 — вору, который сдаёт жильё (132). */
 const FLAT = 8;
 const HOST = 2;
-const THIEF_FLAT = 31;
-const THIEF = 131;
+const THIEF_FLAT = 32;
+const THIEF = 132;
 const rub = (rubles) => `${String(Math.round(rubles)).replace(/\B(?=(\d{3})+$)/g, " ")} ₽`;
 
 const enterAs = (id) => insider(id, address(1000 + id));
