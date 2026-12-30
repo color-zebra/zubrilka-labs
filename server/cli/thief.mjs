@@ -87,6 +87,21 @@ export async function nextHour() {
 /** Прошёл час с последней просьбы, как бы его ни считали: по часам, от первого раза или по каждому разу отдельно. */
 export const hourLater = () => sleep(HOUR + 300);
 
+/**
+ * Атака на предел «столько-то за час». Судить по ней можно, только если она сама уложилась в этот час: на занятом компьютере она заходит
+ * в следующий, и верное решение пропускает вдвое больше. Тогда повторяем её в новом часе. attack возвращает замечание или пустоту.
+ */
+export async function withinHour(attack) {
+  for (const last of [false, false, true]) {
+    await nextHour();
+    const start = Date.now();
+    const trouble = await attack();
+    if (Date.now() - start < HOUR - 200 || (last && !trouble)) return trouble;
+    await hourLater();
+  }
+  throw new Stop("Ваш код тут ни при чём: компьютер занят, и атака трижды не уложилась в «час» из шести секунд. Закройте тяжёлые программы и запустите проверку ещё раз.");
+}
+
 /** Сдвигает журнал трат в прошлое. */
 export const ageSms = (interval) => query("UPDATE sms_log SET sent_at = sent_at - $1::interval", [interval]);
 

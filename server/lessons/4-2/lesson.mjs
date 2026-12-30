@@ -1,5 +1,5 @@
 import {
-  address, Browser, codeIn, emailOf, hourLater, inBatches, lettersTo, nextHour, OLGA, passed, passwordOf, range, said,
+  address, Browser, codeIn, emailOf, hourLater, inBatches, lettersTo, nextHour, OLGA, passed, passwordOf, range, said, withinHour,
 } from "../../cli/thief.mjs";
 import { swap } from "../swap.mjs";
 
@@ -47,7 +47,7 @@ async function stuff(pairs) {
     if (await inside(browser)) won.push({ ...pair, browser });
     else if (JSON.stringify(reply.body ?? "").match(/\d{6}/)) won.push({ ...pair, browser, told: true });
   });
-  return won;
+  return won.sort((a, b) => a.id - b.id);
 }
 
 export default {
@@ -74,19 +74,23 @@ export default {
         }
 
         await hourLater();
-        await nextHour();
-        const won = await guess(OLGA, 40, 25);
-        if (won) return [`  Вор перебирал пароли к почте ${OLGA.email} со ста разных адресов и вошёл на ${won}-й попытке. Ждали не больше пяти попыток на почту за час.`];
-        const owner = await comeIn("Вор подбирает пароль к почте Ольги. В это время сама Ольга в своём браузере, откуда входила утром, вводит", new Browser("198.51.100.1", { device: home.cookies.device }), OLGA);
-        if (owner) return [`${owner} Запирая вора, мы заперли и хозяйку.`];
-        const liar = new Browser("198.51.100.66", { device: "1" });
-        for (const n of range(12)) await liar.post("/login", { email: OLGA.email, password: `more-${n}` });
-        if (passed(await enter(liar, OLGA))) return ["  Вор приписал себе cookie device=1, и его сочли знакомым: он подбирал пароль сколько хотел и вошёл."];
+        const guessed = await withinHour(async () => {
+          const won = await guess(OLGA, 40, 25);
+          if (won) return `  Вор перебирал пароли к почте ${OLGA.email} со ста разных адресов и вошёл на ${won}-й попытке. Ждали не больше пяти попыток на почту за час.`;
+          const owner = await comeIn("Вор подбирает пароль к почте Ольги. В это время сама Ольга в своём браузере, откуда входила утром, вводит", new Browser("198.51.100.1", { device: home.cookies.device }), OLGA);
+          if (owner) return `${owner} Запирая вора, мы заперли и хозяйку.`;
+          const liar = new Browser("198.51.100.66", { device: "1" });
+          for (const n of range(12)) await liar.post("/login", { email: OLGA.email, password: `more-${n}` });
+          if (passed(await enter(liar, OLGA))) return "  Вор приписал себе cookie device=1, и его сочли знакомым: он подбирал пароль сколько хотел и вошёл.";
+        });
+        if (guessed) return [guessed];
 
         await hourLater();
-        await nextHour();
-        const spelled = await guess(IGOR, 40, 25, inOwnWay);
-        if (spelled) return [`  Вор писал почту Игоря то большими буквами, то маленькими и вошёл на ${spelled}-й попытке. Для базы это одна почта, а для счётчика — разные.`];
+        const respelled = await withinHour(async () => {
+          const spelled = await guess(IGOR, 40, 25, inOwnWay);
+          if (spelled) return `  Вор писал почту Игоря то большими буквами, то маленькими и вошёл на ${spelled}-й попытке. Для базы это одна почта, а для счётчика — разные.`;
+        });
+        if (respelled) return [respelled];
 
         const later = await comeIn("Прошёл час. Ольга с нового телефона вводит", new Browser("198.51.100.20"), OLGA);
         return [later];
@@ -138,18 +142,20 @@ export default {
         if (won.length) return [`  Вор попробовал ${PAIRS.length} пар с чужого сайта, каждую по разу, и ${won[0].told ? "получил код прямо в ответе" : "вошёл"} в ${won.length} записей.`];
 
         // Пароль вор знает, код — нет. После пятой ошибки просит новый.
-        await nextHour();
-        const thief = new Browser("198.51.100.66");
-        await enter(thief, IGOR);
-        for (const n of range(5)) await thief.post("/login/code", { email: IGOR.email, code: String(100000 + n) });
-        await enter(new Browser("198.51.100.67"), IGOR);
-        const code = codeIn((await lettersTo(IGOR.email)).at(-1));
-        const sixth = await thief.post("/login/code", { email: IGOR.email, code });
-        if (passed(sixth)) return ["  Вор пять раз ошибся с кодом, попросил новый — и шестая попытка сработала. Новый код обнулил ошибки: так можно пробовать всю ночь."];
-        const before = (await lettersTo(IGOR.email)).length;
-        for (const n of range(20)) await enter(new Browser(address(n)), IGOR);
-        const flood = (await lettersTo(IGOR.email)).length - before;
-        if (flood > 5) return [`  Вор знает пароль Игоря и двадцать раз нажал «Войти»: Игорю пришло ${flood} писем с кодами. Верный пароль с чужого браузера — ещё не вход, счёт попыток рано обнулять.`];
+        const patient = await withinHour(async () => {
+          const thief = new Browser("198.51.100.66");
+          await enter(thief, IGOR);
+          for (const n of range(5)) await thief.post("/login/code", { email: IGOR.email, code: String(100000 + n) });
+          await enter(new Browser("198.51.100.67"), IGOR);
+          const code = codeIn((await lettersTo(IGOR.email)).at(-1));
+          const sixth = await thief.post("/login/code", { email: IGOR.email, code });
+          if (passed(sixth)) return "  Вор пять раз ошибся с кодом, попросил новый — и шестая попытка сработала. Новый код обнулил ошибки: так можно пробовать всю ночь.";
+          const before = (await lettersTo(IGOR.email)).length;
+          for (const n of range(20)) await enter(new Browser(address(n)), IGOR);
+          const flood = (await lettersTo(IGOR.email)).length - before;
+          if (flood > 5) return `  Вор знает пароль Игоря и двадцать раз нажал «Войти»: Игорю пришло ${flood} писем с кодами. Верный пароль с чужого браузера — ещё не вход, счёт попыток рано обнулять.`;
+        });
+        if (patient) return [patient];
 
         await hourLater();
         const later = await comeIn("Прошёл час. Игорь с нового ноутбука вводит", new Browser("198.51.100.2"), IGOR);

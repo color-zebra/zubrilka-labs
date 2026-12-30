@@ -2,7 +2,7 @@ import { query } from "../../cli/db.mjs";
 import { keeper, neighbors } from "../../cli/http.mjs";
 import { until } from "../../cli/measure.mjs";
 import {
-  address, ageSms, askCode, from, hourLater, inBatches, login, nextHour, OLGA, passed, post, range, said, sms, smsTo,
+  address, ageSms, askCode, from, hourLater, inBatches, login, nextHour, OLGA, passed, post, range, said, sms, smsTo, withinHour,
 } from "../../cli/thief.mjs";
 import { sleep } from "../../cli/world.mjs";
 import { swap } from "../swap.mjs";
@@ -67,16 +67,18 @@ export default {
         }
 
         // Пять можно, шестой уже нет, даже если сервер за это время выкатили заново.
-        await nextHour();
-        for (const n of range(5)) {
-          const reply = await askCode(VICTIM, "198.51.100.9");
-          if (!passed(reply)) return [`  На один номер за час можно пять кодов, а сервер отказал уже на ${n + 1}-м: ${said(reply)}.`];
-        }
-        await restart();
-        const sixth = await steal(1, () => VICTIM, () => from("198.51.100.9"));
-        if (sixth.sent > 0) return [`  Вор получил пять кодов на номер ${VICTIM}. Сервер перезапустили, и вор получил шестой. О первых пяти сервер забыл: счётчик не должен жить в памяти программы.`];
-        const spelled = await steal(20, (n) => SPELLINGS[n % 4], () => from("198.51.100.9"));
-        if (spelled.sent > 0) return [`  Кодов на номер ${VICTIM} больше нет. Вор просит ещё 20 раз и пишет номер по-разному: ${bill(spelled)}. Для счётчика «${SPELLINGS[2]}» и «${SPELLINGS[0]}» — разные люди.`];
+        const more = await withinHour(async () => {
+          for (const n of range(5)) {
+            const reply = await askCode(VICTIM, "198.51.100.9");
+            if (!passed(reply)) return `  На один номер за час можно пять кодов, а сервер отказал уже на ${n + 1}-м: ${said(reply)}.`;
+          }
+          await restart();
+          const sixth = await steal(1, () => VICTIM, () => from("198.51.100.9"));
+          if (sixth.sent > 0) return `  Вор получил пять кодов на номер ${VICTIM}. Сервер перезапустили, и вор получил шестой. О первых пяти сервер забыл: счётчик не должен жить в памяти программы.`;
+          const spelled = await steal(20, (n) => SPELLINGS[n % 4], () => from("198.51.100.9"));
+          if (spelled.sent > 0) return `  Кодов на номер ${VICTIM} больше нет. Вор просит ещё 20 раз и пишет номер по-разному: ${bill(spelled)}. Для счётчика «${SPELLINGS[2]}» и «${SPELLINGS[0]}» — разные люди.`;
+        });
+        if (more) return [more];
         const neighbor = await entersByCode("Человек с другим номером, пока вор занят чужим,", "+79001000033", "198.51.100.2");
         if (neighbor) return [neighbor];
 
@@ -84,12 +86,13 @@ export default {
         await hourLater();
         const later = await entersByCode("Прошёл час. Хозяин номера, на который приходил вор,", VICTIM, "198.51.100.3");
         if (later) return [later];
-        await nextHour();
-        const race = await steal(60, () => "+79001000055", () => from("198.51.100.9"), 60);
-        if (race.sent > 5) return [`  Вор попросил 60 кодов на один номер одновременно: ${bill(race)}. Каждая просьба успела увидеть маленькое число до того, как соседняя его увеличила.`];
-        const refusal = await askCode("+79001000055", "198.51.100.9");
-        if (passed(refusal) || refusal.status >= 500) return [`  Кодов на этот номер больше нет, а сервер отвечает ${said(refusal)}. Ждали 429: «слишком часто».`];
-        return [];
+        const rushed = await withinHour(async () => {
+          const race = await steal(60, () => "+79001000055", () => from("198.51.100.9"), 60);
+          if (race.sent > 5) return `  Вор попросил 60 кодов на один номер одновременно: ${bill(race)}. Каждая просьба успела увидеть маленькое число до того, как соседняя его увеличила.`;
+          const refusal = await askCode("+79001000055", "198.51.100.9");
+          if (passed(refusal) || refusal.status >= 500) return `  Кодов на этот номер больше нет, а сервер отвечает ${said(refusal)}. Ждали 429: «слишком часто».`;
+        });
+        return [rushed];
       },
       right: [
         // Срок ставят от первого раза, а не по часам: имя без номера часа.
@@ -128,21 +131,26 @@ export default {
         const refused = office.filter((reply) => !passed(reply));
         if (refused.length) return [`  Девять утра, пятьдесят сотрудников одного офиса просят по коду. Адрес у них один на всех. Отказов ${refused.length} из 50: ${said(refused[0])}.`];
 
-        await nextHour();
-        const got = await steal(300, home, () => from("198.51.100.9"));
-        if (got.sent > 60) return [`  Вор с одного адреса попросил коды на 300 разных номеров: ${bill(got)}. Ждали не больше 60 кодов на адрес.`];
+        const many = await withinHour(async () => {
+          const got = await steal(300, home, () => from("198.51.100.9"));
+          if (got.sent > 60) return `  Вор с одного адреса попросил коды на 300 разных номеров: ${bill(got)}. Ждали не больше 60 кодов на адрес.`;
+        });
+        if (many) return [many];
         const visitor = await entersByCode("Гостья с другого адреса, пока вору отказывают,", OLGA.phone, "198.51.100.1");
         if (visitor) return [`${visitor} Похоже, для сервера все пришли с одного адреса.`];
 
-        await nextHour();
-        const forged = await steal(300, (n) => home(1000 + n), (n) => from("198.51.100.8", address(n)));
-        if (forged.sent > 60) return [`  Вор приписывает к каждой просьбе новый адрес в заголовке X-Forwarded-For: ${bill(forged)}. Настоящий адрес в этом списке один, последний: его дописал наш прокси.`];
+        const disguised = await withinHour(async () => {
+          const forged = await steal(300, (n) => home(1000 + n), (n) => from("198.51.100.8", address(n)));
+          if (forged.sent > 60) return `  Вор приписывает к каждой просьбе новый адрес в заголовке X-Forwarded-For: ${bill(forged)}. Настоящий адрес в этом списке один, последний: его дописал наш прокси.`;
+        });
+        if (disguised) return [disguised];
 
         // Предел на номер, который уже есть, должен остаться.
-        await nextHour();
-        const phone = await steal(40, () => VICTIM, (n) => from(address(n)));
-        if (phone.sent > 5) return [`  Вор пришёл с сорока адресов за кодами на один номер: ${bill(phone)}. Предел на номер был верный, а теперь не работает.`];
-        return [];
+        const spread = await withinHour(async () => {
+          const phone = await steal(40, () => VICTIM, (n) => from(address(n)));
+          if (phone.sent > 5) return `  Вор пришёл с сорока адресов за кодами на один номер: ${bill(phone)}. Предел на номер был верный, а теперь не работает.`;
+        });
+        return [spread];
       },
       right: [
         // Адрес берут у Express: перед сервером один свой прокси. Здесь — то же правило, разобранное вручную с конца.
@@ -167,7 +175,9 @@ export default {
       file: "sms/sms-log.table.ts",
       async thief() {
         const got = await steal(200, far, (n) => from(address(n)));
-        return [`Вор приходит с двухсот адресов, номера каждый раз новые, страна далёкая: ${bill(got)}.`, "Ни один адрес и ни один номер не повторился, поэтому пределы молчат."];
+        return [`Вор приходит с двухсот адресов, номера каждый раз новые, страна далёкая: ${bill(got)}.`, got.rubles > 2000
+          ? "Ни один адрес и ни один номер не повторился, поэтому пределы молчат."
+          : "Ни один адрес и ни один номер не повторился, и всё-таки вора остановили: кончились деньги на сутки."];
       },
       async probe() {
         await nextHour();

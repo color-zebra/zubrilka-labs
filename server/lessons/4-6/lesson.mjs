@@ -2,7 +2,7 @@ import { freshServer } from "../../cli/check.mjs";
 import { query, withDb } from "../../cli/db.mjs";
 import { readHtml } from "../../cli/html.mjs";
 import { sleep } from "../../cli/world.mjs";
-import { address, emailOf, hourLater, inBatches, insider, lettersTo, nextHour, passed, range, said } from "../../cli/thief.mjs";
+import { address, emailOf, hourLater, inBatches, insider, lettersTo, nextHour, passed, range, said, withinHour } from "../../cli/thief.mjs";
 import { swap } from "../swap.mjs";
 
 /** Квартира 8 принадлежит Игорю (2), квартира 32 — вору, который сдаёт жильё (132). */
@@ -217,13 +217,20 @@ export default {
         }
         if (letters.some((one) => one && frame(one) !== frame(usual.letter))) open += 1;
 
-        await nextHour();
+        const host = await enterAs(HOST);
         const flood = (from, count) => inBatches(range(count, from), 20, (n) => call(thief, `chuzhoi${n}@example.com`));
-        const many = await flood(0, 40);
-        const meanwhile = await call(await enterAs(HOST), "drugigorya@example.com");
+        let friend;
+        let letterCount;
+        await withinHour(async () => {
+          const many = await flood(0, 40);
+          friend = await call(host, "drugigorya@example.com");
+          many.push(...(await flood(40, 60)));
+          letterCount = many.filter((one) => one.letter).length;
+          return letterCount > 50;
+        });
+        const meanwhile = friend;
         if (!passed(meanwhile.reply)) return [`  Вор рассылает приглашения одно за другим, а в это время Игорь зовёт единственного друга: ответ ${said(meanwhile.reply)}. Сломан честный запрос.`];
-        many.push(...(await flood(40, 60)));
-        if (many.filter((one) => one.letter).length > 50) open += 1;
+        if (letterCount > 50) open += 1;
 
         const peeped = JSON.stringify((await thief.get("/people/1/invites")).body ?? "");
         if (peeped.includes("drug3@example.com")) open += 1;
