@@ -1,0 +1,30 @@
+name: zubrilka-ml
+
+services:
+  # Тетради в браузере: http://localhost:54500
+  jupyter:
+    build: ./image
+    image: &image ${COMPOSE_PROJECT_NAME}-python  # один образ на обе службы, второй раз не собирается
+    init: true
+    command: ["serve"]
+    # Токена нет, поэтому порт открыт только на этом компьютере. Подробнее — README, «Почему Jupyter не спрашивает пароль».
+    ports:
+      - "127.0.0.1:54500:8888"
+    environment:
+      LAB_TOKEN: ${LAB_TOKEN:-}
+    volumes: &files
+      - .:/ml:ro
+      - ./workspace:/ml/workspace
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8888/api')"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  # Не служба, а команда: docker compose run --rm lab start 1-2
+  lab:
+    profiles: [tools]
+    build: ./image
+    image: *image
+    init: true
+    volumes: *files

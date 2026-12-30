@@ -1,0 +1,45 @@
+name: Своя модель
+
+on:
+  push:
+    paths: [ml/**, .github/workflows/ml.yml]
+  pull_request:
+    paths: [ml/**, .github/workflows/ml.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  selftest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ml
+    steps:
+      - uses: actions/checkout@v4
+      - name: Поднять Jupyter
+        run: docker compose up -d --wait
+      - name: Данные те же, что делает скрипт
+        run: docker compose run --rm --entrypoint python lab ../data/make_data.py --check
+      - name: Эталоны, другие верные решения и неверные
+        run: docker compose run --rm -e LAB_VERBOSE=1 lab selftest
+      - name: Путь ученика
+        run: |
+          docker compose run --rm lab start 1-1
+          curl --fail --silent --output /dev/null http://localhost:54500/lab/tree/1-1.ipynb
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --header 'Host: example.com' http://localhost:54500/api/contents)" = 403
+          if docker compose run --rm lab check 1-1; then exit 1; fi
+          docker compose run --rm lab solution 1-1 1
+          docker compose run --rm lab reset 1-1
+          # Файлы достались хозяину папки, а не root.
+          test -w workspace/1-1.ipynb
+          ls -la workspace
+      - name: Журнал при ошибке
+        if: failure()
+        run: docker compose logs
