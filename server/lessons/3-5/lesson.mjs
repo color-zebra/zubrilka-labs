@@ -4,7 +4,7 @@ import { until } from "../../cli/measure.mjs";
 import {
   answer, calls, checkout, jobs, ledger, moneyProblem, ok, onCall, putRefund, refundsOf, setBank, setWorkers, worker,
 } from "../../cli/queues.mjs";
-import { queued } from "../../cli/redis.mjs";
+import { ageDone, queued } from "../../cli/redis.mjs";
 import { sleep } from "../../cli/world.mjs";
 import { swap } from "../swap.mjs";
 
@@ -87,7 +87,20 @@ export default {
         await setBank({ hold: false });
         if (!(await paid(4, 8000))) return [`  Перекладчика убили посреди работы${landed ? ": в очередь возврат он положил, а в таблице не отметил" : ""}. Его запустили снова, прошло восемь секунд, а денег по брони 12 нет.`];
         if ((await jobs()).some(({ kind, state }) => kind === "refund" && state === "waiting")) return ["  Возвраты в очереди, а в таблице они так и ждут: перекладчик носит их снова и снова."];
-        return [await moneyProblem([...refunds, next])];
+
+        // Обычный день: всё работает. Возврат должен прийти в очередь одной дорогой.
+        await setBank({ hold: true });
+        const calm = await checkout(15);
+        if (!ok(calm)) return [`  Redis и банк здоровы, хозяин нажал «квартиру принял», а сервер ответил ${answer(calm)}.`];
+        const usual = await accepted(15);
+        await until(async () => (await inQueue(usual.refundId)).length > 0, 3000, 50);
+        await until(async () => (await jobs()).every(({ kind, state }) => kind !== "refund" || state !== "waiting"), 3000);
+        await sleep(300);
+        const roads = await inQueue(usual.refundId);
+        if (roads.length > 1) return [`  Приняли одну квартиру, а возврат лежит в очереди ${times(roads.length)}, под номерами ${roads.map(({ id }) => id).join(" и ")}. Похоже, его кладёт и перекладчик, и сам сервер. Серверу очередь больше не нужна: он пишет только в таблицу.`];
+        await setBank({ hold: false });
+        if (!(await paid(5, 5000))) return ["  Redis и банк здоровы, а денег по брони 15 за пять секунд нет."];
+        return [await moneyProblem([...refunds, next, usual])];
       },
       right: [
         // Номер — от возврата, а не от задания в таблице.
@@ -128,6 +141,11 @@ export default {
           .replace("import { RefundsTable }", "import { RefundsQueue } from '../queue/index.ts';\nimport { RefundsTable }")
           .replace("export class Checkout {\n", "export class Checkout {\n  constructor(private readonly queue: RefundsQueue) {}\n\n")
           .replace("await jobs.add('refund', { refundId });", "await jobs.add('refund', { refundId });\n        await this.queue.add('refund', { refundId }, { jobId: `refund-${refundId}` });"),
+        // Задание пишут в таблицу, но и прежнюю дорогу оставили.
+        (solution) => solution
+          .replace("import { RefundsTable }", "import { RefundsQueue } from '../queue/index.ts';\nimport { RefundsTable }")
+          .replace("export class Checkout {\n", "export class Checkout {\n  constructor(private readonly queue: RefundsQueue) {}\n\n")
+          .replace("await jobs.add('refund', { refundId });", "await jobs.add('refund', { refundId });\n        void this.queue.add('refund', { refundId }, { jobId: `direct-${refundId}` });"),
         // Прямо из сервера, но не дожидаясь.
         (solution) => solution
           .replace("import { RefundsTable }", "import { RefundsQueue } from '../queue/index.ts';\nimport { RefundsTable }")
@@ -155,6 +173,23 @@ export default {
           return [`  Банк лежал две секунды и починился. А возврат остался среди неудавшихся: попыток было ${attempts}, последняя ошибка — ${JSON.stringify(error)}. Дайте ему MAX_TRIES попыток и растущие паузы между ними.`];
         }
 
+        // Волна: пять возвратов сорвались почти разом. Беда временная, хотя код начинается на четыре.
+        await setBank({ plan: Array(10).fill("ещё идёт") });
+        const wave = [];
+        for (const id of range(110, 5)) wave.push(await put(id));
+        const pauses = new Map();
+        const calmed = await until(async () => {
+          for (const { id, state, attempts, delay } of await queued()) if (state === "delayed" && attempts === 1 && delay > 0) pauses.set(id, delay);
+          return (await ledger()).entries.length >= 6;
+        }, 9000, 40);
+        if (!calmed) {
+          const lost = (await queued()).find(({ refundId, state }) => state === "failed" && wave.some((refund) => refund.refundId === refundId));
+          return [lost && lost.attempts < 3
+            ? "  Банк ответил 409: «Эту просьбу мы ещё выполняем». Через миг она была бы готова, а задание уже среди неудавшихся. Навсегда — только 422, остальные отказы бывают временными."
+            : "  Банк по два раза ответил «ещё выполняем» на пять возвратов и починился. Прошло девять секунд, а деньги ушли не всем."];
+        }
+        if (pauses.size >= 3 && new Set(pauses.values()).size === 1) return [`  Пять возвратов сорвались почти разом, и пауза у всех одинаковая, ${[...pauses.values()][0]} мс. Значит, и вернутся они к банку все вместе. Добавьте разброс: у пакета для него есть поле jitter.`];
+
         // Закрытая карта и «слишком часто».
         const shut = await putRefund(8);
         await setBank({ closed: [shut.payment] });
@@ -174,7 +209,7 @@ export default {
         await sleep(1000);
         const pushy = (await ledger()).calls.filter(({ at }) => at > hit.ended + 100 && at < hit.ended + 850);
         if (pushy.length) return [`  Банк ответил 429 и попросил подождать секунду. За эту секунду ему позвонили ещё ${times(pushy.length)}. Просьба касается не одного задания, а всей очереди.`];
-        if (!(await paid(5, 6000))) return [`  Банк один раз ответил «слишком часто». Прошло семь секунд, а возвраты сделаны не все.\n${await moneyProblem(crowd)}`];
+        if (!(await paid(10, 6000))) return [`  Банк один раз ответил «слишком часто». Прошло семь секунд, а возвраты сделаны не все.\n${await moneyProblem(crowd)}`];
         await until(async () => (await inQueue(crowd[0].refundId))[0]?.state === "completed", 1000);
         const spent = (await queued()).find(({ refundId, attempts }) => crowd.some((refund) => refund.refundId === refundId) && attempts > 1);
         if (spent) return [`  Банк ответил «слишком часто», и у задания пропала попытка: их уже ${spent.attempts}. Дело не сорвалось, мы просто поторопились.`];
@@ -186,6 +221,11 @@ export default {
         await sleep(600);
         if ((await callsOf(patient.payment)).length > before) return ["  Перекладчик принёс в очередь задание, которое давно сделано, и его сделали ещё раз. Очередь удаляет сделанное сразу и номера не помнит. Пусть хранит хотя бы сутки."];
 
+        // Одно задание будто сделали сорок дней назад, другое — двадцать часов назад.
+        const [ancient, recent] = [(await state(crowd[0].refundId))?.id, (await state(crowd[1].refundId))?.id];
+        if (ancient) await ageDone(ancient, 40 * 24);
+        if (recent) await ageDone(recent, 20);
+
         // Деньги ушли, а ответа не будет.
         await setBank({ plan: ["поздно"] });
         const late = await put(200);
@@ -194,6 +234,10 @@ export default {
         if (!finished) return ["  Банк взял трубку и молчит. Прошло девять секунд, а исполнитель всё слушает тишину, и очередь за ним стоит. Замок пакет продлит сам, а срок звонку должны поставить вы."];
         const twice = await moneyProblem([late]);
         if (twice) return [`  Банк отдал деньги, но ответить не успел. Исполнитель позвонил снова, и банк не узнал свою же просьбу: ключ повтора у неё был другой.\n${twice}`];
+
+        // Убирают сделанное, когда заканчивают следующее.
+        if (recent && !(await state(crowd[1].refundId))) return ["  Возврат сделали двадцать часов назад, а очередь его уже забыла. Принесёт перекладчик такое задание ещё раз, и его выполнят снова. Пусть помнит хотя бы сутки."];
+        if (ancient && (await state(crowd[0].refundId))) return ["  Возврат сделали сорок дней назад, а он всё ещё лежит в Redis. Память там не бесконечная, и однажды новое задание будет некуда положить. Храните сделанное по сроку: сутки, а потом пусть уходит."];
 
         // Исполнителя убили посреди звонка.
         await setBank({ hold: true });
@@ -206,8 +250,8 @@ export default {
         return [await moneyProblem(all)];
       },
       right: [
-        // Паузы ровные, но их хватает.
-        swap(["{ type: 'exponential', delay: FIRST_PAUSE, jitter: 0.5 }", "{ type: 'fixed', delay: 1000 }"]),
+        // Случайна вся пауза, а сделанное помнят неделю.
+        swap(["jitter: 0.5", "jitter: 1"], ["{ age: 24 * 60 * 60 }", "{ age: 7 * 24 * 60 * 60 }"]),
         // Ключ — из номера задания: он у возврата один.
         swap(["`refund-${refundId}`", "`${job.id}`"]),
       ],
@@ -216,6 +260,16 @@ export default {
         swap(["  attempts: MAX_TRIES,\n", ""]),
         // Попыток много, пауз нет.
         swap(["  // Пауза каждый раз вдвое длиннее, и половина её — случайная.\n  backoff: { type: 'exponential', delay: FIRST_PAUSE, jitter: 0.5 },\n", ""]),
+        // Разброса нет.
+        swap([", jitter: 0.5", ""]),
+        // Любой отказ с кодом на четыре — навсегда.
+        swap(["answer.status === 422", "answer.status >= 400 && answer.status < 500"]),
+        // Сделанное не удаляют вовсе.
+        swap(["  removeOnComplete: { age: 24 * 60 * 60 },\n", ""]),
+        // Хранят последнюю сотню: в бойкий день это минуты, а в тихий — месяцы.
+        swap(["{ age: 24 * 60 * 60 }", "{ count: 100 }"]),
+        // Спутали секунды с минутами.
+        swap(["{ age: 24 * 60 * 60 }", "{ age: 24 * 60 }"]),
         // Сделанное удаляют сразу.
         swap(["{ age: 24 * 60 * 60 }", "true"]),
         // Закрытая карта — обычная ошибка.

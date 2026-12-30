@@ -14,11 +14,13 @@ const seconds = (ms) => (ms / 1000).toFixed(1).replace(".", ",");
 
 /** Опоздавший пишет в задание, которое взял уже другой. */
 async function lateWrite(id, reply, said) {
-  await setBank({ hold: true, plan: [reply] });
+  // Банк думает полсекунды: за это время задание успеют взять у первого, даже если машина занята.
+  await setBank({ hold: true, delay: 500, plan: [reply] });
   const before = (await ledger()).calls.length;
   const refund = await putRefund(id);
   if (!(await calls(before + 1))) return "  Появилось новое задание, а в банк за пять секунд никто не позвонил.";
   await takeAway(refund.jobId, () => setBank({ hold: false }));
+  await setBank({ delay: 100 });
   await sleep(300);
   const { state, tries, taken_until: taken } = await jobRow(refund.jobId);
   await query("UPDATE jobs SET state = 'done' WHERE id = $1", [refund.jobId]);

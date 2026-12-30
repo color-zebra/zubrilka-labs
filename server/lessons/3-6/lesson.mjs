@@ -10,8 +10,8 @@ import { swap } from "../swap.mjs";
 const range = (from, count) => Array.from({ length: count }, (_, i) => from + i);
 const accepted = (reply) => ok(reply) || reply.status === 202;
 /** Забронировать. Возвращает номер операции, а если сервер не принял — бросает его ответ. */
-async function begin(flatId, card) {
-  const reply = await bookStay(flatId, card);
+async function begin(flatId, card, night) {
+  const reply = await bookStay(flatId, card, night);
   if (!accepted(reply)) throw new Error(`Сервер не принял бронь: ${answer(reply)}`);
   return reply.body.id;
 }
@@ -24,11 +24,12 @@ const slowDown = (event) => query(`
   CREATE TRIGGER lab_slow BEFORE ${event} EXECUTE FUNCTION lab_slow();`);
 const sleeping = () => until(async () => (await query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'PgSleep'")).length > 0, 2500, 30);
 /** Убивает ведущего посреди записи, возвращает базе обычную скорость и запускает ведущего снова. */
-async function killInSave() {
+async function killInSave(meanwhile = () => {}) {
   await sleeping();
   await worker("kill", 1);
   await query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'worker'");
   await query("DROP FUNCTION lab_slow() CASCADE");
+  await meanwhile();
   await setWorkers(1);
 }
 const revive = async () => {
@@ -49,6 +50,11 @@ export default {
         if ((await over(plain)) !== "done") return [`  Банк и замки здоровы, а гостя за шесть секунд не поселили: состояние ${named((await stayRow(plain)).state)}.`];
         const wrong = await stayProblem([plain]);
         if (wrong) return [wrong];
+
+        // Тот же гость, та же квартира, та же цена, другая ночь.
+        const night = await begin(7, "card-7", 14);
+        if ((await over(night)) !== "done") return [`  Тот же гость забронировал эту же квартиру ещё на одну ночь, и за шесть секунд его не поселили: состояние ${named((await stayRow(night)).state)}.`];
+        if ((await chargesOf(night)).length < 2) return ["  Гость забронировал ту же квартиру ещё на одну ночь, а банк денег не взял: принял просьбу за повтор первой. Ключ у двух разных броней вышел одинаковый, и вторая ночь досталась бесплатно."];
 
         // Ведущего убивают на звонке в банк, потом — на звонке в сервис замков. Каждый раз другая операция.
         await setBank({ hold: true });
@@ -81,17 +87,36 @@ export default {
         const three = await over(third, 7000);
         if (three !== "done") return [`  Ведущего убили, когда он записывал следующий шаг. Прошло семь секунд, а операция стоит: состояние ${named(three)}. Кто теперь её сдвинет?`];
         const unsaved = await stayProblem([third]);
-        return unsaved ? [`  Банк списал деньги, и тут ведущего убили: записать этого он не успел. Его запустили снова.\n${unsaved}`] : [];
+        if (unsaved) return [`  Банк списал деньги, и тут ведущего убили: записать этого он не успел. Его запустили снова.\n${unsaved}`];
+
+        // Пока ведущий ждёт банк, операцию ведёт уже другой: записал «деньги списаны» и поставил своё задание.
+        await setBank({ hold: true });
+        const shared = await begin(16);
+        if (!(await onCall())) return ["  Гость забронировал, а в банк за пять секунд никто не позвонил."];
+        await query("UPDATE stays SET state = 'paid' WHERE id = $1", [shared]);
+        await query("INSERT INTO jobs (kind, payload, not_before) VALUES ('stay', jsonb_build_object('stayId', $1::integer), now() + interval '1 hour')", [shared]);
+        await setBank({ hold: false });
+        await sleep(1000);
+        if ((await stayRow(shared)).state !== "paid") return ["  Пока ведущий ждал банк, операцию подхватил другой: записал «деньги списаны» и поставил своё задание. А первый дождался ответа и поставил ещё одно. Теперь одну операцию ведут двое, и к двери выдадут два кода. Следующее задание ставит только тот, кому move ответил true."];
+        await query("UPDATE jobs SET not_before = now() WHERE kind = 'stay' AND state = 'waiting'");
+        if ((await over(shared)) !== "done") return ["  Операцию подхватил другой ведущий, и она встала."];
+        return [];
       },
       right: [
         // Все шаги подряд в одном задании, но каждый записан.
-        swap(["private async step(stay: Stay) {\n  switch", "private async step(stay: Stay): Promise<void> {\n  switch"], ["    // Состояние уже другое — нас опередили, и следующий шаг поставил тот, кто опередил.\n    if (moved && !isFinal(state)) await new JobsTable(tx).add('stay', { stayId: stay.id });\n  });\n}", "    if (!moved) return;\n  });\n  if (!isFinal(state)) await this.step({ ...stay, state });\n}"]),
+        swap(["private async step(stay: Stay) {\n  switch", "private async step(stay: Stay): Promise<void> {\n  switch"], ["  await transaction(async (tx) => {\n    const moved = await new StaysTable(tx).move(stay, state, code);\n    // Состояние уже другое — нас опередили, и следующий шаг поставил тот, кто опередил.\n    if (moved && !isFinal(state)) await new JobsTable(tx).add('stay', { stayId: stay.id });\n  });\n}", "  const moved = await transaction((tx) => new StaysTable(tx).move(stay, state, code));\n  if (moved && !isFinal(state)) await this.step({ ...stay, state });\n}"]),
         // Состояние и следующее задание — порознь. Погибнет между ними — текущее задание возьмут снова, а состояние уже новое.
-        swap(["    const moved = await new StaysTable(tx).move(stay, state, code);\n    // Состояние уже другое — нас опередили, и следующий шаг поставил тот, кто опередил.\n    if (moved && !isFinal(state)) await new JobsTable(tx).add('stay', { stayId: stay.id });\n  });", "    await new StaysTable(tx).move(stay, state, code);\n  });\n  if (!isFinal(state)) await transaction((tx) => new JobsTable(tx).add('stay', { stayId: stay.id }));"]),
+        swap(["  await transaction(async (tx) => {\n    const moved = await new StaysTable(tx).move(stay, state, code);\n    // Состояние уже другое — нас опередили, и следующий шаг поставил тот, кто опередил.\n    if (moved && !isFinal(state)) await new JobsTable(tx).add('stay', { stayId: stay.id });\n  });", "  const moved = await transaction((tx) => new StaysTable(tx).move(stay, state, code));\n  if (moved && !isFinal(state)) await transaction((tx) => new JobsTable(tx).add('stay', { stayId: stay.id }));"]),
       ],
       wrong: [
         // У каждой попытки списать — свой ключ.
         swap(["await this.bank.charge(stay.card, stay.price, `stay-${stay.id}`)", "await this.bank.charge(stay.card, stay.price, randomUUID())"]),
+        // Ключ — квартира.
+        swap(["stay.price, `stay-${stay.id}`)", "stay.price, `stay-${stay.flatId}`)"]),
+        // Ключ — карта и цена.
+        swap(["stay.price, `stay-${stay.id}`)", "stay.price, `${stay.card}-${stay.price}`)"]),
+        // Опоздавший тоже ставит следующее задание.
+        swap(["if (moved && !isFinal(state))", "if (!isFinal(state))"]),
         // Шаг записан раньше, чем сделан.
         swap(["      await this.bank.charge(stay.card, stay.price, `stay-${stay.id}`);\n      return this.save(stay, 'paid');", "      await this.save(stay, 'paid');\n      await this.bank.charge(stay.card, stay.price, `stay-${stay.id}`);\n      return;"]),
         // Следующего задания нет вовсе.
@@ -143,6 +168,15 @@ export default {
         const half = await stayProblem([killed]);
         if (half) return [`  Ведущего убили, когда он возвращал деньги, и запустили снова.\n${half}`];
 
+        // Повернули, и тут же погибли. К новому ведущему коды уже есть.
+        await setLocks({ mode: "отвечает", delay: 100, plan: ["пусто"] });
+        await slowDown("UPDATE ON stays FOR EACH ROW WHEN (OLD.state = 'paid' AND NEW.state <> 'done')");
+        const torn = await begin(16);
+        await killInSave();
+        await over(torn, 7000);
+        const seam = await stayProblem([torn]);
+        if (seam) return [`  Кодов не было, и ведущий пошёл назад, но записать этого не успел: его убили. Новый начал с того, что в базе, а там по-прежнему «деньги списаны», и код к этому времени нашёлся.\n${seam}\n  Сначала запишите поворот, потом отменяйте: по одному шагу за раз.`];
+
         // Сбой — не отказ: замки ответили ошибкой 500 и через секунду починились.
         await setLocks({ mode: "отвечает", delay: 100, plan: ["отказывает", "отказывает"] });
         const [busy, again] = [await begin(15), await begin(7, "card-7-other")];
@@ -159,6 +193,8 @@ export default {
           .replace("      const code = await this.locks.issue(`stay-${stay.id}`);\n      return this.save(stay, 'done', code);", "      const code = await this.locks.issue(`stay-${stay.id}`).catch((error) => {\n        if (error instanceof Hopeless) return null;\n        throw error;\n      });\n      return code ? this.save(stay, 'done', code) : this.save(stay, 'undo-money');"),
       ],
       wrong: [
+        // Всё назад одним махом, а в базу — в самом конце.
+        swap(["    await this.save(stay, back);\n", "    if (back === 'undo-money') await this.bank.giveBack(`stay-${stay.id}`);\n    await transaction((tx) => new NightsTable(tx).release(stay));\n    await this.save(stay, 'cancelled');\n"]),
         // Даты отпустили, а про деньги забыли.
         swap(["  paid: 'undo-money',", "  paid: 'undo-dates',"]),
         // Любая ошибка — назад.
@@ -270,6 +306,15 @@ export default {
         const kept = await stayProblem([secret]);
         if (kept) return [`  Банк списал деньги, не ответил и замолчал, а срок операции вышел.\n${kept}`];
 
+        // Даты заняли, а записать это не успели. Потом все проспали срок.
+        await slowDown("UPDATE ON stays FOR EACH ROW WHEN (NEW.state = 'dates-held')");
+        const held = await begin(15);
+        await killInSave(() => hurry(held));
+        const gone = await over(held, 7000);
+        if (gone !== "cancelled") return [`  Срок вышел в самом начале, на занятых датах. Прошло семь секунд, а операция не отменена: состояние ${named(gone)}.`];
+        const nights = await stayProblem([held]);
+        if (nights) return [`  Ведущий занял даты, и его убили: записать этого он не успел, в базе по-прежнему new. Потом вышел срок.\n${nights}`];
+
         // Все спали, пока шёл срок. Проснулись — поздно выдавать код.
         await setLocks({ hold: true });
         const asleep = await begin(11);
@@ -309,6 +354,8 @@ export default {
         swap(["  if (stay.late && turn) return this.save(stay, turn);\n", ""]),
         // Деньги вернули, о коде не подумали.
         swap(["  paid: 'undo-code',", "  paid: 'undo-money',"]),
+        // На new отменять будто бы нечего.
+        swap(["  new: 'undo-dates',", "  new: 'cancelled',"]),
         // О списании, на которое не ответили, забыли.
         swap(["  'dates-held': 'undo-money',", "  'dates-held': 'undo-dates',"]),
         // Срок проверяют только после неудачи: проспавший выдаёт код.

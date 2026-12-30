@@ -30,11 +30,18 @@ export async function clean() {
   redis.disconnect();
 }
 
-/** Всё, что есть в очереди: { id, refundId, state, attempts, error }. */
+/** Состарить сделанное: будто задание закончили столько часов назад. */
+export async function ageDone(id, hours) {
+  const redis = new Redis(REDIS);
+  await redis.zadd("bull:refunds:completed", "XX", Date.now() - hours * 3_600_000, id);
+  redis.disconnect();
+}
+
+/** Всё, что есть в очереди: { id, refundId, state, attempts, error, delay }. delay — назначенная пауза, мс. */
 export const queued = () => withQueue(async (queue) => {
   const jobs = await queue.getJobs();
   const rows = await Promise.all(jobs.filter(Boolean).map(async (job) => ({
-    id: job.id, refundId: job.data?.refundId, state: await job.getState(), attempts: job.attemptsMade, error: job.failedReason, at: job.timestamp,
+    id: job.id, refundId: job.data?.refundId, state: await job.getState(), attempts: job.attemptsMade, error: job.failedReason, at: job.timestamp, delay: job.delay,
   })));
   return rows.toSorted((a, b) => a.at - b.at);
 });
