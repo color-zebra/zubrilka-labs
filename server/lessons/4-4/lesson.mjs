@@ -196,7 +196,7 @@ export async function download(link: string): Promise<string> {
         const lines = [];
         for (const [what, url] of [["который молчит", "http://calendar.example/silent.ics?n={n}"], ["на тридцать мегабайт", "http://calendar.example/heavy.ics?n={n}"]]) {
           const got = await give(thief, url);
-          lines.push(`Вор даёт ссылку на «календарь», ${what}. ${got.reply.status ? `Ответ ${said(got.reply)}` : "Ответа нет"}, ждали ${(got.reply.ms / 1000).toFixed(1)} с, скачали ${((got.visits[0]?.sent ?? 0) / 1e6).toFixed(1)} МБ.`);
+          lines.push(`Вор даёт ссылку на «календарь», ${what}. ${got.reply.status ? `Ответ ${said(got.reply)}` : "Ответа нет"}, ждали ${(got.reply.ms / 1000).toFixed(1)} с, сайт отправил ${((got.visits[0]?.sent ?? 0) / 1e6).toFixed(1)} МБ.`);
         }
         return lines;
       },
