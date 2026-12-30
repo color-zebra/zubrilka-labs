@@ -16,6 +16,7 @@ async function probeReport({ module }) {
       [row("2028-11-01", B, 1, 30, 100), row("2028-11-01", A, 1, 6, 100), row("2028-11-02", A, 2, 12, 50), row("2028-11-02", B, 1, 20, 0)]],
     ["из 10 работ 6 жилец не дождался, из остальных 4 одна ушла человеку", [...many(6, "2028-11-03", A, 5000, "cancelled"), ...many(3, "2028-11-03", A, 10_000, "answered"), call("2028-11-03", A, 10_000, "human")], [row("2028-11-03", A, 10, 70, 25)]],
     ["за день не закончена ни одна работа", many(3, "2028-11-04", A, 7000, "cancelled"), [row("2028-11-04", A, 3, 21, null)]],
+    ["из трёх работ одна ушла человеку", [...many(2, "2028-11-06", A, 4000, "answered"), call("2028-11-06", A, 4000, "human")], [row("2028-11-06", A, 3, 12, 33)]],
     ["короткие работы: 5 раз по 300 миллисекунд", many(5, "2028-11-05", A, 300, "answered"), [row("2028-11-05", A, 5, 2, 0)]],
     ["журнал пуст", [], []],
   ];
@@ -34,7 +35,8 @@ async function probeReport({ module }) {
       for (const name of ["calls", "seconds", "humanShare"]) {
         if (Number.isNaN(mine[name])) return [`Случай: ${what}.`, `Строка «${key(line)}»: ${name} вышло NaN, а нужно ${line[name]}.`];
         // Округление у каждого своё, важна сама величина.
-        const close = line[name] === null || mine[name] === null ? mine[name] === line[name] : Math.abs(mine[name] - line[name]) <= 0.5;
+        const close = line[name] === null || mine[name] === null ? mine[name] === line[name] : Math.abs(mine[name] - line[name]) < 1;
+        if (close && line[name] !== null && !Number.isInteger(mine[name])) return [`Случай: ${what}.`, `Строка «${key(line)}»: ${name} вышло ${mine[name]}, а нужно целое число.`];
         if (!close) return [`Случай: ${what}.`, `Строка «${key(line)}»: ${name} вышло ${mine[name]}, а нужно ${line[name]}.`];
       }
     }
@@ -108,8 +110,8 @@ async function probeCache(world) {
   await ask("lida");
   await ask("timur");
   if (fake.chats.length !== calls) return ["Лида и Тимур спросили снова.", "Модель спросили ещё раз: ответы вытесняют друг друга."];
-  await ask("lida", "До какого числа действует договор?");
-  if (fake.chats.length === calls) return ["Лида задала другой вопрос.", "Модель не спросили, пришёл ответ на прошлый."];
+  await ask("lida", "Сколько жилец платит за квартиру в месяц и до какого числа договор?");
+  if (fake.chats.length === calls) return ["Лида задала другой вопрос, начинается он так же.", "Модель не спросили, пришёл ответ на прошлый."];
 
   const contracts = readFileSync(`${dir}/contracts.json`, "utf8");
   world.write({ "contracts.json": contracts.replace("42 000 ₽ в месяц", "45 000 ₽ в месяц") });
@@ -127,11 +129,12 @@ export default {
       start: false,
       probe: probeReport,
       right: [
-        () => "export function dailyReport(calls: ModelCall[]): DayReport[] {\n  const rows = new Map<string, DayReport & { ms: number; finished: number; human: number }>();\n  for (const { day, feature, ms, outcome } of calls) {\n    const row = rows.get(day + feature) ?? { day, feature, calls: 0, seconds: 0, humanShare: null, ms: 0, finished: 0, human: 0 };\n    row.calls += 1;\n    row.ms += ms;\n    if (outcome !== 'cancelled') row.finished += 1;\n    if (outcome === 'human') row.human += 1;\n    rows.set(day + feature, row);\n  }\n  return [...rows.values()].map((row) => ({ ...row, seconds: row.ms / 1000, humanShare: row.finished ? (row.human / row.finished) * 100 : null }));\n}",
+        () => "export function dailyReport(calls: ModelCall[]): DayReport[] {\n  const rows = new Map<string, DayReport & { ms: number; finished: number; human: number }>();\n  for (const { day, feature, ms, outcome } of calls) {\n    const row = rows.get(day + feature) ?? { day, feature, calls: 0, seconds: 0, humanShare: null, ms: 0, finished: 0, human: 0 };\n    row.calls += 1;\n    row.ms += ms;\n    if (outcome !== 'cancelled') row.finished += 1;\n    if (outcome === 'human') row.human += 1;\n    rows.set(day + feature, row);\n  }\n  return [...rows.values()].map((row) => ({ ...row, seconds: Math.round(row.ms / 1000), humanShare: row.finished ? Math.floor((row.human / row.finished) * 100) : null }));\n}",
       ],
       wrong: [
         swap(["seconds: Math.round(group.reduce", "seconds: Math.round(finished.reduce"]),
         swap(["(human / finished.length) * 100", "(human / group.length) * 100"]),
+        swap(["Math.round((human / finished.length) * 100)", "(human / finished.length) * 100"]),
         swap(["finished.length === 0 ? null : ", ""]),
         swap(["`${day} ${feature}`", "day"]),
         swap(["`${day} ${feature}`", "feature"]),
@@ -164,6 +167,7 @@ export default {
       ],
       wrong: [
         swap(["user.id, ", ""]),
+        swap(["[question, user.id", "[question.slice(0, 20), user.id"]),
         swap([", rulesVersion()", ""]),
         swap(["if (!fresh.human) ", ""]),
         swap(["  if (saved) return saved;\n", ""]),

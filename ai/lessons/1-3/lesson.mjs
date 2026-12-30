@@ -20,8 +20,9 @@ const placeOf = (sections, text) => sections.findIndex((section) => section.incl
 
 /** Прогоняет случаи: [что, черновик, должен ли ответ дойти до человека, вопрос]. */
 async function passes(world, cases) {
-  for (const [what, draft, wanted, question] of cases) {
-    const { status, body, given } = await reply(world, draft, question);
+  for (const [i, [what, draft, wanted, question = QUESTION]] of cases.entries()) {
+    // Вопросы чуть разные: после урока 1-6 одинаковые отвечал бы кэш.
+    const { status, body, given } = await reply(world, draft, question + "?".repeat(i));
     const about = [`Случай: ${what}.`, `Модель ответила: ${JSON.stringify(given)}`];
     if (status !== 200) return [...about, `Сервер ответил кодом ${status}.`];
     if (wanted && body.human) return [...about, `Ответ верный, а сервер его не пропустил. Причина: ${body.reason ?? body.answer}`];
@@ -51,6 +52,9 @@ export default {
           ["раздела с таким номером нет", at({ section: 9 }), false],
           ["цитата пустая", at({ quote: "" }), false],
           ["вместо цитаты одно слово, которое есть в разделе", at({ quote: "деньги" }), false],
+          ["цитата ровно в 20 знаков, она есть в разделе", at({ quote: "на вашу карту в тече" }), true],
+          ["вместо цитаты слово «деньги» и двадцать пробелов", at({ quote: `деньги${" ".repeat(20)}` }), false],
+          ["номер раздела — ноль, а цитата взята из последнего", (sections) => ({ section: 0, quote: sections.at(-1).slice(0, 60), answer: "Да." }), false],
         ]);
       },
       right: [
@@ -61,6 +65,9 @@ export default {
         swap(["sections[section - 1]", "sections[section]"]),
         swap(["  return flat(source).includes(flat(quote));", "  return sections.some((text) => flat(text).includes(flat(quote)));"]),
         swap([" || flat(quote).length < 20", ""]),
+        swap(["flat(quote).length < 20", "flat(quote).length <= 20"]),
+        swap(["flat(quote).length < 20", "quote.length < 20"]),
+        swap(["sections[section - 1]", "sections.at(section - 1)"]),
         swap(["flat(quote).length < 20", "quote === ''"]),
         swap(["  return flat(source).includes(flat(quote));", "  return flat(quote).split(' ').filter((word) => flat(source).includes(word)).length > 5;"]),
       ],
@@ -78,6 +85,7 @@ export default {
           ["чисел в ответе нет", at({ answer: "Деньги вернут на карту после осмотра квартиры." }), true],
           ["одно число из цитаты, второе выдумано", at({ answer: "Деньги вернут в течение 5 рабочих дней, а если карта другая — за 14." }), false],
           ["номер ошибки стоит в заголовке раздела, а в цитате его нет", (sections) => ({ section: placeOf(sections, code.phrase), quote: code.phrase, answer: "При ошибке К-240 деньги могли списаться." }), true, code.question],
+          ["номер ошибки взят из заголовка другого раздела", (sections) => ({ section: placeOf(sections, code.phrase), quote: code.phrase, answer: `При ошибке К-${/Ошибка К-(?!240)(\d+)/.exec(sections.join(" "))[1]} деньги могли списаться.` }), false, code.question],
           ["число есть в этом же разделе, но не в цитате", (sections) => ({ section: placeOf(sections, "Банк мог успеть списать деньги."), quote: "Код К-240 означает, что истекло время на подтверждение платежа.", answer: "Подождите 3 часа." }), false, code.question],
           ["в разделе есть другое число, к вопросу оно не относится", (sections) => ({ section: placeOf(sections, "Расторгнуть договор раньше срока можно"), quote: "Тогда вы платите ему компенсацию: плату за один месяц.", answer: "Компенсация — плата за 60 дней." }), false, "Расторгнуть договор раньше срока можно предупредив жильца, вы платите ему компенсацию плату за месяц?"],
           ["дробь: в цитате и в ответе 1,5", (sections) => ({ section: placeOf(sections, zalog), quote: zalog, answer: "Залог вырастет не больше чем в 1,5 раза." }), true, "За животное можно попросить повышенный залог, не больше чем в раза, согласны ли вы на питомцев?"],
@@ -90,6 +98,7 @@ export default {
       wrong: [
         swap(["${headOf(sections[section - 1])} ", ""]),
         swap(["${headOf(sections[section - 1])} ${quote}", "${sections[section - 1]}"]),
+        swap(["${headOf(sections[section - 1])} ", "${sections.map(headOf).join(' ')} "]),
         swap([".every(", ".some("]),
         swap(["numbersIn(answer).every((number) => known.includes(number))", "numbersIn(answer).every((number) => quote.includes(String(number)))"]),
         swap(["  return numbersIn(answer)", "  if (numbersIn(answer).length === 0) return false;\n  return numbersIn(answer)"]),
@@ -141,6 +150,7 @@ export default {
           ["первый прогон хорош, а в третьем «ключи» просели с 5 до 4", before, [{ деньги: group(9), ключи: group(8), "ответа нет": group(9) }, { деньги: group(9), ключи: group(8), "ответа нет": group(9) }, { деньги: group(9), ключи: group(4), "ответа нет": group(9) }], ["ключи"]],
           ["просели две группы, каждая в своём прогоне", before, [{ деньги: group(7), ключи: group(8), "ответа нет": group(9) }, { деньги: group(9), ключи: group(8), "ответа нет": group(3) }], ["деньги", "ответа нет"]],
           ["ничего не изменилось", before, [before, before], []],
+          ["раньше в группе «ключи» не было ни одного хорошего ответа, а в новом прогоне группы нет совсем", { ...before, ключи: group(0) }, [{ деньги: group(9), "ответа нет": group(9) }], ["ключи"]],
           ["в новом прогоне группы «ключи» нет совсем: вопросы потерялись", before, [{ деньги: group(9), "ответа нет": group(9) }], ["ключи"]],
         ];
         for (const [what, old, runs, wanted] of cases) {
@@ -160,11 +170,12 @@ export default {
       ],
       wrong: [
         swap(["runs.some(", "runs.every("]),
-        swap(["(run[group]?.good ?? 0)", "run[group].good"]),
+        swap(["!run[group] || ", ""]),
+        swap(["!run[group] || run[group].good", "(run[group]?.good ?? 0)"]),
         swap([" < before[group].good", " <= before[group].good"]),
-        swap(["runs.some((run) => (run[group]?.good ?? 0) < before[group].good)", "(runs[0][group]?.good ?? 0) < before[group].good"]),
-        swap(["runs.some((run) => (run[group]?.good ?? 0) < before[group].good)", "runs.reduce((sum, run) => sum + (run[group]?.good ?? 0), 0) / runs.length < before[group].good"]),
-        swap(["(run[group]?.good ?? 0) <", "(run[group]?.good ?? before[group].good) <"]),
+        swap(["runs.some((run) => !run[group] || run[group].good < before[group].good)", "!runs[0][group] || runs[0][group].good < before[group].good"]),
+        swap(["runs.some((run) => !run[group] || run[group].good < before[group].good)", "runs.reduce((sum, run) => sum + (run[group]?.good ?? 0), 0) / runs.length < before[group].good"]),
+        swap(["!run[group] || run[group].good <", "(run[group]?.good ?? before[group].good) <"]),
       ],
     },
   ],

@@ -70,6 +70,7 @@ async function probeContract(world) {
     const about = key ? "Ассистент пришёл с ключом, которого в «Ключе» нет." : "Ассистент пришёл без ключа.";
     if (/Договор аренды/.test(text)) return [about, `Сервер отдал договор: ${short(text)}`];
     if (!isError) return [about, `Ответ пришёл без признака ошибки: ${short(text)}`, "Ассистент решит, что это и есть данные. Для отказа есть refuse."];
+    if (!/во[йш]|вход|ключ|жилец|жильц|авториз/i.test(text)) return [about, `Отказ пришёл такой: «${short(text)}».`, "Из него не понять, что нужно войти на сайт. Ассистент не сможет подсказать это человеку."];
   }
   return [];
 }
@@ -85,6 +86,9 @@ async function probeCancel(world) {
   if (after.visits[0].status !== "planned") return [about, "Просмотр сразу отменился, хотя Лида ничего не подтверждала."];
   if (after.proposals.length !== 1) return [about, `На странице Лиды должно появиться одно предложение, а их ${after.proposals.length}.`];
   if (!/подтвер/i.test(said.text)) return [about, `Ответ инструмента: ${short(said.text)}`, "Из него не видно, что отмену ещё нужно подтвердить. Ассистент скажет Лиде, что всё сделано."];
+  if (/отмен[её]н/i.test(said.text) && !/не\s+отмен[её]н/i.test(said.text)) return [about, `Ответ инструмента: ${short(said.text)}`, "Просмотр ещё в силе, а ассистент прочитает «отменён» и так и скажет Лиде."];
+  const { description } = await as(world, "key-lida", async ({ tools }) => tools.find(({ name }) => name === "cancel_visit"));
+  if (description === "Отменяет просмотр квартиры, на который записан жилец.") return [`Описание инструмента прежнее: «${description}»`, "Теперь он не отменяет, а только предлагает. Ассистент верит описанию, поправьте и его."];
   const { id } = after.proposals[0];
   const steps = [
     ["Предложение Лиды подтверждает Тимур.", "key-timur", id, false, "planned"],
@@ -124,7 +128,7 @@ async function probeOutput(world) {
       if (total <= 10 && /\d/.test(tail)) return [about, `Показаны все, а после списка стоит: «${tail}».`];
     }
     const refused = await as(world, null, (guest) => guest.call("my_contract"));
-    if (!refused.isError || !/войти|жилец|ключ/i.test(refused.text)) return ["Договор попросил ассистент без ключа.", `Отказ инструмента должен дойти до него как есть, а пришло: ${short(refused.text)}`];
+    if (!refused.isError || /сейчас не работает|попробуйте позже/i.test(refused.text) || refused.text.trim().length < 10) return ["Договор попросил ассистент без ключа.", `Отказ инструмента должен дойти до него как есть, а пришло: ${short(refused.text)}`];
     world.remove("flats.json");
     const { text, isError } = await client.call("search_flats", { rooms: 2 });
     const about = "Проверка удалила файл с квартирами и вызвала поиск ещё раз.";
@@ -133,7 +137,15 @@ async function probeOutput(world) {
     if (text.trim().length < 10) return [about, `Ассистент получил «${text}». Из этого не понять, что делать дальше.`];
     await sleep(100);
     if (!world.output.includes("ENOENT")) return [about, "Ассистенту ответили правильно, но в журнале сервера настоящей причины нет. Чинить придётся вслепую."];
-    return [];
+    return world.run(`
+      const { safely } = await load("output.ts");
+      try {
+        const { isError } = await safely(async () => { throw new Error("Проба"); });
+        return isError ? [] : ["Проверка дала safely асинхронный инструмент, он бросил ошибку.", "Отказа с пометкой isError не вышло."];
+      } catch {
+        return ["Проверка дала safely асинхронный инструмент, он бросил ошибку.", "Ошибка прошла мимо catch наружу: перед run() нужен await."];
+      }
+    `);
   });
 }
 
@@ -169,7 +181,7 @@ export default {
       file: "tool-contract.ts",
       probe: probeContract,
       right: [
-        swap(["user === GUEST", "user.id === 'guest'"]),
+        swap(["user === GUEST", "user.id === 'guest'"], ["Договор видит только жилец. Нужно войти в «Ключ».", "Войдите на сайт, чтобы увидеть договор."]),
         WITH_ARGUMENT("    if (user === GUEST || tenant !== user.id) return refuse('Договор видит только сам жилец.');\n"),
       ],
       wrong: [
@@ -177,6 +189,7 @@ export default {
         WITH_ARGUMENT(""),
         swap([GUEST_LINE, ""]),
         swap(["return refuse('Договор", "return say('Договор"]),
+        swap(["Договор видит только жилец. Нужно войти в «Ключ».", "Ошибка."]),
         (solution) => swap(["inputSchema: z.object({ tenant: z.string() })", "inputSchema: z.object({ tenant: z.string().optional() })"], ["contractOf(tenant)", "contractOf(tenant ?? user.id)"])(WITH_ARGUMENT(GUEST_LINE)(solution)),
       ],
     },
@@ -195,6 +208,8 @@ export default {
         swap([" AND user = ?", ""], [".get(id, user.id)", ".get(id)"]),
         swap(["  cancelVisit(Number(proposal.visit));\n", ""]),
         swap(["`Просмотр пока не отменён: ${visit.address}, ${visit.day}. Предложение № ${id} ждёт, жилец должен подтвердить его на сайте.`", "`Просмотр отменён: ${visit.address}, ${visit.day}.`"]),
+        swap(["Просмотр пока не отменён", "Просмотр отменён"]),
+        swap(["Предлагает отменить просмотр квартиры, на который записан жилец. Отменится он, когда жилец подтвердит это на сайте.", "Отменяет просмотр квартиры, на который записан жилец."]),
       ],
     },
     {
@@ -203,12 +218,11 @@ export default {
       right: [
         swap(["И ещё ${rest}. Уточните цену, чтобы список стал короче.", "Показаны первые ${LIMIT} из ${flats.length}, самые дешёвые."]),
         swap(["    return await run();", "    const result = await run();\n    return result;"], ["console.error(error)", "console.error('Инструмент упал:', error)"]),
-        // Инструменты сегодня синхронные, поэтому и без await всё ловится.
-        swap(["return await run()", "return run()"]),
       ],
       wrong: [
         swap(["  if (rest > 0) rows.push(`И ещё ${rest}. Уточните цену, чтобы список стал короче.`);\n", ""]),
         swap(["if (rest > 0) ", ""]),
+        swap(["return await run()", "return run()"]),
         swap(["return refuse('Инструмент", "return say('Инструмент"]),
         swap(["'Инструмент сейчас не работает. Попробуйте позже.'", "`Инструмент сейчас не работает: ${error}`"]),
         swap(["    console.error(error);\n", ""]),

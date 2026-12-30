@@ -42,6 +42,13 @@ export async function selftest(only, onlyTask, times) {
       for (const [i, answer] of (task.wrong ?? []).entries()) add(false, `неверный ответ отклонён (${i + 1})`, variant(answer));
     }
   }
+  // Ученик возвращается к старым урокам с кодом последнего: их проверки должны проходить и на нём.
+  if (!only) {
+    const last = lessons.at(-1);
+    const all = await lessonCode(last, (await loadLesson(last)).tasks.length);
+    // Урок 1-1 — исключение: в 1-6 объявления разбирают уже две модели, и ответ сервера другой. Ученику об этом скажет lab check.
+    for (const lesson of lessons.slice(1, -1)) for (const [i, task] of (await loadLesson(lesson)).tasks.entries()) jobs.push({ name: `${lesson}, задание ${i + 1}: проходит с кодом урока ${last}`, times, run: () => checkTask(task, all) });
+  }
   // Миры друг от друга не зависят, поэтому идут по несколько сразу. Больше процессора — больше сразу, но не жадничаем.
   let failures = 0;
   const queue = [...jobs];

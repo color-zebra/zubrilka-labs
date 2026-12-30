@@ -1,7 +1,7 @@
 // Команда лаборатории: docker compose run --rm lab <команда> [урок] [задание]
 import { existsSync } from "node:fs";
 import { checkTask } from "./check.mjs";
-import { lessons, loadLesson, openLesson, readMine, readSolution } from "./code.mjs";
+import { lessonOf, lessons, loadLesson, openLesson, readMine, readSolution } from "./code.mjs";
 import { SERVER, Stop } from "./world.mjs";
 
 const HELP = `Команды лаборатории (перед каждой — docker compose run --rm lab):
@@ -60,6 +60,8 @@ async function check(lesson, taskArg) {
     console.log(problems.length === 0 ? `${number}. Верно.` : `${number}. Пока нет.\n${problems.join("\n").replace(/^/gm, "   ")}`);
   }
   if (numbers.length > 1) console.log(`\nРешено ${solved} из ${numbers.length}.`);
+  const opened = lessonOf(files);
+  if (solved < numbers.length && opened > lesson) console.log(`\nВ папке сейчас код урока ${opened}, он ушёл дальше урока ${lesson}. Пройти урок ${lesson} заново: lab start ${lesson}. Ваш код сохранится рядом.`);
   return solved === numbers.length;
 }
 

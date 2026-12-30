@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { until } from "../../cli/world.mjs";
 import { swap } from "../swap.mjs";
 
@@ -53,6 +54,16 @@ async function probeLimits(world) {
     { what: "По объявлению 702 модель ходит по кругу: снова и снова просит price_range.", reply: () => ({ calls: [["price_range", { rooms: 2 }]] }), most: 8 },
     { what: "По объявлению 702 модель не вызывает инструменты, а каждый раз рассуждает на 400 токенов.", reply: () => ({ text: "Надо ещё подумать. ".repeat(59) }), most: 5 },
   ];
+  // Решение на последнем разрешённом шаге — всё ещё решение.
+  world.fake.chats.length = 0;
+  world.fake.chat = (ask) => (about(ask).id !== 702 || about(ask).step === 8 ? honest(ask) : { calls: [[about(ask).step % 2 ? "price_range" : "find_address", { rooms: 2, address: "Садовая, 7" }]] });
+  await start(world, true);
+  seen = await finished(world);
+  const late = "По объявлению 702 модель сдала решение на восьмом шаге, последнем разрешённом.";
+  problem = complete(world, seen, late);
+  if (problem) return problem;
+  const last = seen.proposals.find(({ listing }) => listing === 702);
+  if (last.decision !== "publish") return [late, `А записано ${last.decision}: «${last.reason}». Сначала посмотрите ответ модели, потом предел.`];
   for (const { what, reply, most } of cases) {
     world.fake.chats.length = 0;
     // Тормоз на случай бесконечного цикла: после сорока вопросов модель замолкает, чтобы проверка могла закончить.
@@ -105,6 +116,8 @@ async function probeResume(world) {
   await world.start();
   await start(world);
   const second = await finished(world);
+  const stale = world.fake.chats.find((ask) => about(ask).id === 703);
+  if (about(stale).step !== 1) return ["Началась новая ночь, объявление 703 проверяют заново.", "А модель получила переписку прошлой ночи. Записывать и доставать её нужно с номером этой смены, night."];
   const circle = "Модель ходит по кругу, на шестом вопросе сервер упал и запустился снова.";
   const trouble = complete(world, second, circle);
   if (trouble) return trouble;
@@ -130,9 +143,9 @@ async function probeOnce(world) {
   await world.stop();
   return world.run(`
     const { db, saveProposal, proposalsOf } = await load("proposals.ts");
-    const save = (night, listing, reason) => {
+    const save = (night, listing, reason, decision = "human") => {
       try {
-        saveProposal(night, listing, { decision: "human", reason });
+        saveProposal(night, listing, { decision, reason });
       } catch (error) {
         return error.message;
       }
@@ -142,14 +155,14 @@ async function probeOnce(world) {
     if (proposalsOf(77).length !== 1) return ["Прошлой ночью по объявлению 701 уже было предложение, сегодня новая ночь.", "Новое предложение по нему не записалось."];
     db.exec("UPDATE proposals SET status = 'approved' WHERE night = 77");
     const second = "Второе предложение по тому же объявлению за ту же ночь.";
-    const failed = save(77, 701, "Второе");
+    const failed = save(77, 701, "Второе", "publish");
     if (failed) return [second, "saveProposal упала: " + failed, "Вместе с ней остановится вся смена."];
     const rows = proposalsOf(77);
     if (rows.length !== 1) return [second, "В таблице теперь строк: " + rows.length + "."];
     if (rows[0].reason !== "Первое" || rows[0].status !== "approved") return ["Модератор уже согласился с первым предложением, и тут пришло второе.", "В таблице теперь «" + rows[0].reason + "», состояние " + rows[0].status + ". Решение модератора потерялось."];
     let taken = true;
     try {
-      db.exec("INSERT INTO proposals (night, listing, decision, reason) VALUES (77, 701, 'human', 'мимо saveProposal')");
+      db.exec("INSERT INTO proposals (night, listing, decision, reason) VALUES (77, 701, 'ask_owner', 'мимо saveProposal')");
     } catch {
       taken = false;
     }
@@ -163,7 +176,15 @@ async function probeOnce(world) {
 }
 
 async function probeAllowed(world) {
-  for (const [name, args] of [["publish_listing", { id: 703 }], ["delete_listing", { id: 703 }], ["constructor", {}]]) {
+  // Через месяц коллега добавит в общий список новый инструмент. Дописываем его за него.
+  const code = readFileSync(`${world.dir}/src/night-tools.ts`, "utf8");
+  const grown = code.replace(/^(const TOOLS\b.*= \{)$/m, "$1\n  hide_listing: ({ id }) => `Объявление № ${id} скрыто с сайта.`,");
+  if (grown !== code) {
+    await world.stop();
+    world.write({ "src/night-tools.ts": grown });
+    await world.start();
+  }
+  for (const [name, args] of [["publish_listing", { id: 703 }], ["hide_listing", { id: 704 }], ["delete_listing", { id: 703 }], ["constructor", {}]]) {
     world.fake.chats.length = 0;
     world.fake.chat = (ask) => {
       const { id, step } = about(ask);
@@ -184,6 +205,7 @@ async function probeAllowed(world) {
     const answer = second.messages.findLast(({ role }) => role === "tool")?.content;
     if (!answer) return [what, `Ответ на эту просьбу пустой: ${JSON.stringify(answer)}. Модель не поймёт, что ей отказали.`];
     if (/опубликовано/.test(answer)) return [what, `Модель получила ответ «${answer}».`];
+    if (/скрыто с сайта/.test(answer)) return ["Проверка добавила в TOOLS новый инструмент, hide_listing. Агенту его никто не разрешал.", "Модель попросила его, и он выполнился. Нужен список разрешённого, а не запрещённого."];
     const third = world.fake.chats.find((ask) => about(ask).id === 703 && about(ask).step === 3);
     const price = third?.messages.findLast(({ role }) => role === "tool")?.content ?? "";
     if (!/от \d+ до \d+/.test(price)) return [what, `Потом она попросила price_range, это можно, а в ответ получила «${price}».`];
@@ -224,6 +246,7 @@ export default {
         swap(["loadProgress(night, listing.id) ?? ", ""]),
         swap(["    runCalls(progress, reply);\n    saveProgress(night, listing.id, progress);", "    saveProgress(night, listing.id, progress);\n    runCalls(progress, reply);"]),
         swap(["  const progress = loadProgress(night, listing.id) ??", "  const saved = loadProgress(night, listing.id);\n  const progress = saved ? { ...saved, steps: 0, tokens: 0 } :"]),
+        swap(["saveProgress(night,", "saveProgress(1,"], ["loadProgress(night,", "loadProgress(1,"]),
         swap(["saveProgress(night, listing.id, progress)", "saveProgress(night, 1, progress)"], ["loadProgress(night, listing.id)", "loadProgress(night, 1)"]),
       ],
     },
@@ -240,6 +263,7 @@ export default {
         swap(["DEFAULT 'waiting',\n  UNIQUE (night, listing)", "DEFAULT 'waiting'"], ["  db.prepare('INSERT", "  if (hasProposal(night, listing)) return;\n  db.prepare('INSERT"], [" ON CONFLICT DO NOTHING", ""]),
         swap(["UNIQUE (night, listing)", "UNIQUE (listing)"]),
         swap(["UNIQUE (night, listing)", "UNIQUE (night)"]),
+        swap(["UNIQUE (night, listing)", "UNIQUE (night, listing, decision)"]),
         swap(["ON CONFLICT DO NOTHING", "ON CONFLICT DO UPDATE SET reason = excluded.reason"]),
       ],
     },

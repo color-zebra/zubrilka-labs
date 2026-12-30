@@ -87,6 +87,16 @@ export const readMine = () => Object.fromEntries(Object.entries(readFiles(SERVER
 
 const same = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((name) => a[name] === b[name]);
 
+/** Чей это код: последний урок, файлы которого уже на месте. */
+export function lessonOf(files) {
+  const seen = new Set();
+  return lessons.filter((name) => {
+    const fresh = Object.keys(readFiles(`${LAB}/versions/${name}`)).filter((file) => !seen.has(file));
+    for (const file of fresh) seen.add(file);
+    return fresh.length > 0 && fresh.every((file) => file in files);
+  }).at(-1);
+}
+
 /** Кладёт код урока в workspace/server. Возвращает папку, куда ушёл прежний код, или null, если беречь нечего. */
 export async function openLesson(lesson) {
   const wanted = await lessonCode(lesson);
