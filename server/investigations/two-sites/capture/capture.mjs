@@ -1,0 +1,51 @@
+// Снимает один сценарий: поднимает базу и четыре копии, выкатывает на них свежий выпуск, запускает записывалку и забирает журналы.
+//   node capture/capture.mjs <сценарий> <куда писать>      запуск из папки two-sites
+// Убрать всё за собой: docker compose down -v
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { cpus, freemem } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { ask, rollout } from "./rollout.mjs";
+import { SCENARIOS } from "./scenarios.mjs";
+
+const [name, to] = process.argv.slice(2);
+const scenario = SCENARIOS[name];
+if (!scenario || !to) throw new Error(`Нужны сценарий и папка. Сценарии: ${Object.keys(SCENARIOS).join(", ")}`);
+const cwd = join(dirname(fileURLToPath(import.meta.url)), "..");
+const out = resolve(to, name);
+mkdirSync(out, { recursive: true });
+const copies = ["server-1", "server-2", "server-3", "server-4"];
+
+/** От запуска до начала записи: поднять копии, выкатить выпуск, прогреть. */
+const PREPARE = 75_000;
+const start = Date.now() + PREPARE;
+const clock = Date.parse(scenario.from) - start;
+const compose = (env, ...args) =>
+  execFileSync("docker", ["compose", ...args], { cwd, env: { ...process.env, CLOCK_SHIFT: String(clock), OUT: out, ...env }, encoding: "utf8", maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "ignore"] });
+const save = (file, text) => writeFileSync(join(out, file), text);
+
+/** Чем занята машина. Чужие контейнеры — одним числом, без имён. */
+function machine() {
+  const rows = execFileSync("docker", ["stats", "--no-stream", "--format", "{{.Name}} {{.CPUPerc}}"], { encoding: "utf8" }).trim().split("\n");
+  const others = rows.filter((row) => !row.startsWith("zubrilka-s12c"));
+  const cpu = others.reduce((sum, row) => sum + Number.parseFloat(row.split(" ")[1]), 0);
+  return `${new Date().toISOString()} потоков ${cpus().length}, свободно памяти ${(freemem() / 1e9).toFixed(1)} ГБ; прочие контейнеры: ${others.length}, процессор ${cpu.toFixed(0)} % одного ядра\n`;
+}
+
+compose({}, "down", "-v");
+save("machine.txt", machine());
+compose({}, "up", "-d", "--wait", "postgres");
+const before = Object.fromEntries(copies.map((copy) => [`RELEASE_${copy.at(-1)}`, copy === scenario.held ? "2089" : "2105"]));
+compose(before, "up", "-d", ...copies);
+for (const copy of copies) while (!(await ask(compose, before, copy))) await new Promise((done) => setTimeout(done, 300));
+const { log, env } = await rollout({ release: 2108, from: 2105, copies, held: scenario.held, compose, clock });
+save("rollout.log", log);
+compose(env, "up", "-d", "--no-deps", "proxy");
+if (Date.now() > start - 20_000) throw new Error("Не успели прогреться: увеличьте PREPARE");
+console.log(`Запись с ${new Date(start).toISOString()}, ${scenario.seconds} с`);
+compose(env, "run", "--rm", "-T", "recorder", "node", "/stand/capture/record.mjs", name, String(start));
+save("releases.jsonl", `${(await Promise.all(copies.map((copy) => ask(compose, env, copy)))).map((answer) => JSON.stringify(answer)).join("\n")}\n`);
+for (const copy of copies) save(`${copy}.log`, compose(env, "logs", "--no-color", "--no-log-prefix", copy));
+save("machine-after.txt", machine());
+console.log(`Готово: ${out}`);
