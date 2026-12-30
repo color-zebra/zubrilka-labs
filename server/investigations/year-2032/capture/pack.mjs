@@ -1,7 +1,7 @@
 // Складывает снятое в папку дела сжатым. Дело само говорит, что ему нужно: программа замены называет файлы, когда их читает,
 // а её список keep — какие строки больших файлов оставить. Строки не меняются, порядок тоже.
 //   node capture/pack.mjs still-approves <папка прогона>
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
@@ -19,7 +19,8 @@ const read = (file) => {
   return texts.get(file);
 };
 derive({ read });
-for (const file of ["machine.txt", "machine-after.txt"]) read(file);
+// Дела, где скорость ни при чём, снимают без записи о том, чем была занята машина.
+for (const file of ["machine.txt", "machine-after.txt"]) if (existsSync(join(folder, file))) read(file);
 
 let total = 0;
 for (const [file, text] of texts) {

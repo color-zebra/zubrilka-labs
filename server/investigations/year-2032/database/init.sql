@@ -20,7 +20,7 @@ FROM (VALUES
 
 CREATE TABLE people (
   id integer PRIMARY KEY, company_id integer NOT NULL REFERENCES companies (id), scim_id text NOT NULL UNIQUE,
-  email text NOT NULL UNIQUE, role text NOT NULL CHECK (role IN ('employee', 'approver')), active boolean NOT NULL DEFAULT true
+  email text NOT NULL UNIQUE, role text NOT NULL CHECK (role IN ('employee', 'approver', 'director', 'admin')), active boolean NOT NULL DEFAULT true
 );
 -- 394 сотрудника банка, 35 — «Линзы», 60 — «Кедра». Согласует каждый десятый.
 INSERT INTO people

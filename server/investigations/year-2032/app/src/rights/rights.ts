@@ -24,3 +24,10 @@ export function canApprove(who: Person, trip: Trip): Decision {
   if (who.deputyFor.includes(trip.departmentId)) return { allowed: true, as: 'deputy' };
   return no('other department');
 }
+
+/** Какие поездки видит этот человек: директор — всю компанию, руководитель — свои отделы, остальные — только себя. */
+export function visibleTrips(who: Person): { where: string; values: unknown[] } {
+  if (who.role === 'director') return { where: 't.company_id = $1', values: [who.companyId] };
+  if (who.role === 'approver') return { where: 't.company_id = $1 AND t.department_id = ANY($2)', values: [who.companyId, who.departments] };
+  return { where: 't.company_id = $1 AND t.traveler_id = $2', values: [who.companyId, who.id] };
+}

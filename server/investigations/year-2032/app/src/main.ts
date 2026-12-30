@@ -11,10 +11,11 @@ import { type Context, runWith } from './context.ts';
 import { query } from './db/db.ts';
 import { log } from './log.ts';
 import { LoginController } from './login/login.controller.ts';
+import { RolesController } from './rights/roles.controller.ts';
 import { ScimController } from './scim/scim.controller.ts';
 import { TripsController } from './trips/trips.controller.ts';
 
-@Module({ controllers: [BookingsController, LoginController, ScimController, TripsController] })
+@Module({ controllers: [BookingsController, LoginController, RolesController, ScimController, TripsController] })
 class AppModule {}
 
 /** Первая остановка: номер запроса. Когда ответ ушёл, в журнал ложится строка. */

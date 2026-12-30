@@ -1,6 +1,6 @@
 import { query } from '../db/db.ts';
 import type { Person } from '../rights/people.ts';
-import type { Trip } from '../rights/rights.ts';
+import { type Trip, visibleTrips } from '../rights/rights.ts';
 
 const FIELDS = `t.id, t.company_id AS "companyId", t.traveler_id AS "travelerId", t.department_id AS "departmentId", d.code AS department,
   t.city, t.check_in AS "checkIn", t.check_out AS "checkOut", t.total, t.status, t.ordered_at AS "orderedAt"`;
@@ -30,3 +30,14 @@ export const insertTrip = async (me: Person, trip: { city: string; checkIn: stri
 
 export const approve = (id: number, by: number, at: string) =>
   query("UPDATE trips SET status = 'approved', decided_by = $2, decided_at = $3 WHERE id = $1", [id, by, at]);
+
+/** Согласованные поездки, которые заказали за месяц ("2032-04"), — только те, что этому человеку видны. */
+export function monthTrips(who: Person, month: string) {
+  const { where, values } = visibleTrips(who);
+  return query(
+    `SELECT ${FIELDS} ${FROM}
+     WHERE ${where} AND t.status = 'approved' AND to_char(t.ordered_at, 'YYYY-MM') = $${values.length + 1}
+     ORDER BY t.id`,
+    [...values, month],
+  );
+}
