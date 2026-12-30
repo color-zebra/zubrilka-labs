@@ -23,29 +23,47 @@ export async function withDb(work, database) {
 
 export const query = (sql, values) => withDb(async (db) => (await db.query(sql, values)).rows);
 
-const SQL = readFileSync("/lab/database/init.sql", "utf8");
-const MARK = createHash("sha256").update(SQL).digest("hex");
-const TEMPLATE = "point";
+/** У практикумов разные базы: в первом ищут медленное, и она большая, во втором её копируют десятки раз. */
+const POINTS = {
+  1: { template: "point", file: "init.sql" },
+  2: { template: "point_design", file: "design.sql" },
+};
 
 const describe = async (admin, name) =>
   (await admin.query("SELECT shobj_description(oid, 'pg_database') AS mark FROM pg_database WHERE datname = $1", [name])).rows[0]?.mark;
 
 /** Рабочая база заново; в её описании — урок, на котором она открыта. */
 export async function openDatabase(lesson, log = () => {}) {
+  const { template, file } = POINTS[lesson[0]];
+  const sql = readFileSync(`/lab/database/${file}`, "utf8");
+  const mark = createHash("sha256").update(sql).digest("hex");
   await withDb(async (admin) => {
-    if ((await describe(admin, TEMPLATE)) !== MARK) {
+    if ((await describe(admin, template)) !== mark) {
       log("Собираю базу — это нужно один раз…");
-      await admin.query(`DROP DATABASE IF EXISTS ${TEMPLATE} WITH (FORCE)`);
-      await admin.query(`CREATE DATABASE ${TEMPLATE}`);
-      await withDb((db) => db.query(SQL), TEMPLATE);
-      await withDb((db) => db.query("VACUUM ANALYZE"), TEMPLATE);
+      await admin.query(`DROP DATABASE IF EXISTS ${template} WITH (FORCE)`);
+      await admin.query(`CREATE DATABASE ${template}`);
+      await withDb((db) => db.query(sql), template);
+      await withDb((db) => db.query("VACUUM ANALYZE"), template);
       // Отпечаток — последним: оборвалась сборка — в следующий раз начнём заново.
-      await admin.query(`COMMENT ON DATABASE ${TEMPLATE} IS '${MARK}'`);
+      await admin.query(`COMMENT ON DATABASE ${template} IS '${mark}'`);
     }
     await admin.query(`DROP DATABASE IF EXISTS ${WORK_DB} WITH (FORCE)`);
-    await admin.query(`CREATE DATABASE ${WORK_DB} TEMPLATE ${TEMPLATE} STRATEGY FILE_COPY`);
+    await admin.query(`CREATE DATABASE ${WORK_DB} TEMPLATE ${template} STRATEGY FILE_COPY`);
     await admin.query(`COMMENT ON DATABASE ${WORK_DB} IS '${lesson}'`);
   }, "postgres");
+}
+
+/** Своя копия образца на время работы: у каждого прогона тестов — собственная база. */
+export async function withCopy(name, work) {
+  const { template } = POINTS[2];
+  const admin = (sql) => withDb((db) => db.query(sql), "postgres");
+  await admin(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+  await admin(`CREATE DATABASE ${name} TEMPLATE ${template} STRATEGY FILE_COPY`);
+  try {
+    return await work(name);
+  } finally {
+    await admin(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+  }
 }
 
 export const currentLesson = () => withDb((admin) => describe(admin, WORK_DB), "postgres");

@@ -13,7 +13,9 @@ const HELP = `Команды лаборатории (перед каждой —
   solution 1-2 3   показать решение третьего задания
   reset            вернуть урок к началу: и базу, и код
 
-  load обычная     дать нагрузку; без названия — список
+  build            проверить типы и границы модулей (уроки 2-*)
+  test             запустить ваши тесты из workspace/server/tests (уроки 2-*); test price — только price.test.ts
+  load обычная     дать нагрузку; без названия — список (уроки 1-*)
   profile          10 секунд записывать, чем занят поток сервера; profile день — вместе с нагрузкой
   heap             снять снимок кучи; heap сравнить — разница двух последних; heap очистить — удалить все
   stop-server      попросить сервер остановиться и посмотреть, как он это сделает
@@ -77,6 +79,11 @@ async function check(lesson, taskArg) {
     }
   }
   if (numbers.length > 1) console.log(`\nРешено ${solved} из ${numbers.length}.`);
+  // Проверки второго практикума меняют цены и скидки. Вернём базу к началу урока, чтобы на страницах было то, о чём пишет текст.
+  if (lesson.startsWith("2")) {
+    await openDatabase(lesson);
+    await freshServer();
+  }
   return solved === numbers.length;
 }
 
@@ -97,25 +104,39 @@ async function stopServer() {
   console.log("Сервер запущен снова.");
 }
 
+/** Приборы нужны, когда сервер болеет, а сборка и тесты — когда он считает не то. */
+const ONLY = { load: "1", profile: "1", heap: "1", build: "2", test: "2" };
+async function checkPracticum(command) {
+  const lesson = await currentLesson();
+  if (!ONLY[command] || !lesson || lesson.startsWith(ONLY[command])) return;
+  throw new Stop(`Команда ${command} — для уроков ${ONLY[command]}-*, а сейчас открыт урок ${lesson}: здесь она не нужна.`);
+}
+
 const [command, first, second, third] = process.argv.slice(2);
 // В контейнере без посредника Node не замечает Ctrl+C.
 process.once("SIGINT", () => process.exit(130));
 try {
   makeDir(WORKSPACE);
   let ok = true;
+  await checkPracticum(command);
   if (command === "start") await start(getLesson(first));
   else if (command === "check") ok = await check(getLesson(first), second);
   else if (command === "solution") {
     const lesson = getLesson(first);
     console.log(readFileSync(solutionFile(lesson, getTask(await loadLesson(lesson), second)), "utf8").trim());
   } else if (command === "reset") await reset();
+  else if (command === "build") ok = await (await import("./build.mjs")).build();
+  else if (command === "test") ok = await (await import("./tests.mjs")).test(first);
   else if (command === "load") ok = await (await import("./load.mjs")).load(first, second);
   else if (command === "profile") await (await import("./profile.mjs")).profile(first);
   else if (command === "heap") await (await import("./heap.mjs")).heap(first?.normalize("NFC"));
   else if (command === "stop-server") await stopServer();
   else if (command === "addresses") await neighbor("addresses", "Сервис адресов", first);
   else if (command === "mail") await neighbor("mail", "Почта", first);
-  else if (command === "selftest") ok = await (await import("./selftest.mjs")).selftest(first && getLesson(first), second && Number(second), Number(third ?? 1));
+  else if (command === "selftest") {
+    if (first?.normalize("NFC") === "отпечатки") console.log((await import("./sums.mjs")).countSums().join("\n"));
+    else ok = await (await import("./selftest.mjs")).selftest(/^[12]$/.test(first) ? first : first && getLesson(first), second && Number(second), Number(third ?? 1));
+  }
   else {
     if (command && command !== "help") console.log(`Команды «${command}» нет.\n`);
     console.log(HELP);

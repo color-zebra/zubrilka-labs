@@ -4,7 +4,7 @@ services:
   postgres:
     image: postgres:18@sha256:979bccfde35445db618c65107d27d08c6c21339d8dc3ad4c830c6633947be0e4
     # Базу не бережём: её заново создаёт lab start. Поэтому на диск она пишет без лишней осторожности.
-    command: postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=128MB -c max_connections=60
+    command: postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=128MB -c max_connections=100
     environment:
       POSTGRES_PASSWORD: postgres
     volumes:

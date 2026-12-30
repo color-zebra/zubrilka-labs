@@ -1,16 +1,21 @@
 // Самопроверка лаборатории для авторов и CI. Работает на своей базе, своём сервере и своих чужих сервисах.
 // Для каждого задания: код начала урока не проходит, эталон проходит, другие верные ответы проходят, неверные — нет.
 // Чужие ответы лежат в самих заданиях, right и wrong: это swap(…), эталон с заменой, или готовый текст.
-// selftest 1-3 2 10 — одно задание, каждый ответ десять раз подряд.
+// selftest 1 — весь первый практикум, 1-3 — один урок, 1-3 2 10 — одно задание, каждый ответ десять раз подряд.
 import { checkTask, loadLesson, solutionFile } from "./check.mjs";
 import { lessons, putCode, putSolution } from "./code.mjs";
 import { keeper } from "./http.mjs";
+import { changedSums } from "./sums.mjs";
 import { readFileSync } from "node:fs";
+
+/** LAB_PART=2/3 — вторая треть вариантов: так одно долгое задание делят между местами. Эталон проверяют все. */
+const [part, parts] = (process.env.LAB_PART ?? "1/1").split("/").map(Number);
+const mine = (_, i) => i % parts === part - 1;
 
 const textOf = (answer, solution) => (typeof answer === "function" ? answer(solution) : answer);
 const readSolution = (lesson, number) => readFileSync(solutionFile(lesson, number), "utf8");
 
-export async function selftest(onlyLesson, onlyTask, times) {
+export async function selftest(only, onlyTask, times) {
   const began = Date.now();
   let done = 0;
   let failures = 0;
@@ -20,7 +25,15 @@ export async function selftest(onlyLesson, onlyTask, times) {
     console.log(`${ok ? "OK  " : "ПЛОХО"} ${what}${ok ? "" : `\n${details.join("\n")}`}`);
   }
 
-  for (const lesson of onlyLesson ? [onlyLesson] : lessons) {
+  if (!only || only === "1") {
+    const changed = changedSums();
+    report(changed.length === 0, "код уроков 1-* собирается в то же, что и прежде", [
+      `  Уроки ${changed.join(", ")} собрались иначе. На этой сборке стоит стенд расследований, server/investigations.`,
+      "  Так и задумано (например, новая версия TypeScript)? Поднимите стенд, проверьте его и запишите новые отпечатки в cli/build.sums: lab selftest отпечатки.",
+    ]);
+  }
+
+  for (const lesson of lessons.filter((name) => !only || name === only || name.startsWith(`${only}-`))) {
     const { tasks } = await loadLesson(lesson);
     const solutions = tasks.map((_, index) => readSolution(lesson, index + 1));
     /** Код ученика, который верно сделал прошлые задания, а в этом написал answers. */
@@ -46,11 +59,14 @@ export async function selftest(onlyLesson, onlyTask, times) {
         const unique = [...new Set(said)];
         report(hits === times, `${name}: ${what}${times > 1 ? ` — ${hits} из ${times}` : ""}`, unique.length > 0 ? unique : ["  Проверка сказала «Верно»."]);
         if (process.env.LAB_VERBOSE && hits === times && unique.length > 0) console.log(unique[0]);
+        return hits === times;
       };
       await run(false, "код начала урока отклонён", () => put(index));
-      await run(true, "эталон принят", () => put(index, solutions[index]));
-      for (const [i, answer] of (task.right ?? []).entries()) await run(true, `другой верный ответ принят (${i + 1})`, () => put(index, solutions[index], textOf(answer, solutions[index])));
-      for (const [i, answer] of (task.wrong ?? []).entries()) await run(false, `неверный ответ отклонён (${i + 1})`, () => put(index, solutions[index], textOf(answer, solutions[index])));
+      // Варианты — это эталон с заменой: не принят он сам, и проверять их незачем.
+      if (!(await run(true, "эталон принят", () => put(index, solutions[index])))) continue;
+      for (const [i, answer] of [...(task.right ?? []).entries()].filter(mine)) await run(true, `другой верный ответ принят (${i + 1})`, () => put(index, solutions[index], textOf(answer, solutions[index])));
+      for (const [i, answer] of [...(task.wrong ?? []).entries()].filter(mine)) await run(false, `неверный ответ отклонён (${i + 1})`, () => put(index, solutions[index], textOf(answer, solutions[index])));
+      if (task.wrong?.length) await run(true, "эталон принят и сразу после неверных ответов", () => put(index, solutions[index]));
     }
     if (!onlyTask) {
       put(tasks.length - 1, solutions.at(-1));
