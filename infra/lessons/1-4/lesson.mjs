@@ -79,7 +79,7 @@ sudo systemctl reload nginx` },
       ],
     },
     {
-      note: "Проматываю три месяца: сертификаты стареют, приходит ночь продления. И так два раза…",
+      note: "Делаю вид, что прошло два месяца, и проматываю ночь продления. И так два раза…",
       async probe() {
         for (const time of ["первого", "второго"]) {
           const fresh = await Promise.all(names.map(serialOf));

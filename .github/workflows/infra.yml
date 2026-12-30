@@ -75,7 +75,7 @@ jobs:
           docker compose stop
           docker compose up -d
           lab check 1-2 1 >/tmp/said || true
-          grep 'Начните урок заново' /tmp/said
+          grep 'lab start 1-2' /tmp/said
       - name: Урок 1-3 в настоящем темпе
         run: |
           docker compose exec -T laptop lab selftest 1-3 1
