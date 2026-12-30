@@ -28,6 +28,20 @@ function fill(schema, truth) {
   return `${truth}`;
 }
 
+/** Разрешает ли схема такое значение. */
+function allows(schema, value) {
+  const options = schema.anyOf ?? schema.oneOf;
+  if (options) return options.some((option) => allows(option, value));
+  if (schema.enum) return schema.enum.includes(value);
+  if ("const" in schema) return schema.const === value;
+  const types = [schema.type].flat();
+  if (value === null) return types.includes("null");
+  if (typeof value === "string") return types.includes("string");
+  return types.includes("number") || (types.includes("integer") && Number.isInteger(value));
+}
+/** Чего схема разрешать не должна. */
+const ALIEN = [["pets", "собака", "Программа ждёт yes, no или unknown"], ["pets", null, "Для «не сказано» у pets есть unknown"], ["rooms", 2.5, "Число комнат целое"], ["floor", 3.5, "Этаж целый"]];
+
 const LISTINGS = [
   ["Сдаю двушку 54,5 м², 3 этаж из 9, 45000 в месяц. С животными можно.", { rooms: 2, area: 54.5, floor: 3, floors: 9, price: 45000, pets: "yes" }],
   ["Уютная однокомнатная у метро, 32000 плюс счётчики. Звоните после шести!", { rooms: 1, area: null, floor: null, floors: null, price: 32000, pets: "unknown" }],
@@ -48,14 +62,15 @@ export default {
         if (short.body?.answer !== TRUE_KEYS.answer) return [`На короткий вопрос сервер ${describe(short)}. Раньше это работало.`];
         const long = await post("/ask", { question: letter(8000) });
         const seen = fake.chats.at(-1);
-        if (long.body?.human) return [`Письмо с правилами — это около 4 с половиной тысяч токенов, в окно на 6 тысяч оно помещается. А сервер ${describe(long)}`];
+        if (long.body?.human) return [`Проверка поставила в настройках окно 6000. Письмо с правилами — это около 4 с половиной тысяч токенов, оно помещается. А сервер ${describe(long)}`];
         if (long.body?.answer !== TRUE_KEYS.answer) return [
           `На длинное письмо сервер ${describe(long)}`,
           ...(seen?.cut ? [`До модели дошло только ${seen.tokens} токенов: начало с инструкцией и правилами Ollama отрезала. Окно в запросе: ${seen.options?.num_ctx ?? "не указано, значит 4096"}.`] : []),
         ];
         const huge = await post("/ask", { question: letter(60_000) });
-        if (huge.body?.human) return [];
         const last = fake.chats.at(-1);
+        if (huge.body?.human && last?.options?.num_ctx !== 6000) return [`Проверка поставила в настройках окно 6000, а в запросе ушло ${last?.options?.num_ctx ?? "пустое"}. Окно должно браться из настроек: там его и будут менять.`];
+        if (huge.body?.human) return [];
         return [
           `Письмо на 60 тысяч знаков в окно на 6 тысяч токенов не помещается. Проверка ждала, что его передадут человеку, а сервер ${describe(huge)}`,
           ...(last?.cut ? ["Ollama снова обрезала вопрос и ничего не сказала: в запросе нет запрета."] : last?.options?.num_ctx > 6000 ? [`В настройках окно 6000, а в запросе ушло ${last.options.num_ctx}.`] : []),
@@ -67,6 +82,7 @@ export default {
         swap(["num_ctx: settings.window", "num_ctx: 2048"]),
         swap(["      num_ctx: settings.window,\n", ""], ["truncate: false", "truncate: true"]),
         swap(["num_ctx: settings.window", "num_ctx: 100_000"]),
+        swap(["num_ctx: settings.window", "num_ctx: 8192"]),
         swap(["    truncate: false,\n    options: {", "    num_ctx: settings.window,\n    truncate: false,\n    options: {"], ["      num_ctx: settings.window,\n      temp", "      temp"]),
         swap(["truncate: false", "truncate: true"]),
       ],
@@ -88,6 +104,8 @@ export default {
             ...(wrong.some((name) => truth[name] === null && body.listing?.[name] !== undefined) ? ["В объявлении этого нет, но схема не разрешила модели так и сказать."] : []),
             ...(wrong.some((name) => body.listing?.[name] === undefined) ? ["Поля нет в ответе, если его нет в схеме или в списке required: модель вправе его пропустить."] : [])];
         }
+        const { properties } = fake.chats.at(-1).format;
+        for (const [name, value, why] of ALIEN) if (allows(properties[name], value)) return [`Схема разрешает модели написать ${name}: ${show(value)}. ${why}, а лишнее схема должна запрещать.`];
         return [];
       },
       right: [
@@ -102,6 +120,9 @@ export default {
         swap(["  required: ['rooms', 'area', 'floor', 'floors', 'price', 'pets'],\n", ""]),
         swap(["enum: ['yes', 'no', 'unknown']", "enum: ['yes', 'no']"]),
         swap(["pets: { enum: ['yes', 'no', 'unknown'] }", "pets: { type: 'boolean' }"]),
+        swap(["pets: { enum: ['yes', 'no', 'unknown'] }", "pets: { type: 'string' }"]),
+        swap(["enum: ['yes', 'no', 'unknown']", "enum: ['yes', 'no', 'unknown', null]"]),
+        swap(["rooms: { type: ['integer', 'null'] }", "rooms: { type: ['number', 'null'] }"]),
         swap(["    price: { type: ['integer', 'null'] },\n", ""]),
       ],
     },
@@ -117,6 +138,9 @@ export default {
           ["Двушка у метро, 3/9, 45 тыс.", { ...good, area: null }, { ...good, area: null }, []],
           ["Двушка у метро, 3/9, 45 тыс.", good, { ...good, area: null }, ["area"]],
           ["Уютная квартира у метро, 32000 плюс счётчики", { ...good, area: 32000, price: 32000 }, { ...good, area: null, price: 32000 }, ["area"]],
+          ["Двушка 54 м², 3/9, 45 тыс.", { ...good, area: 4 }, { ...good, area: null }, ["area"]],
+          ["Дом 500 м², 3/9, 45 тыс.", { ...good, area: 500 }, { ...good, area: 500 }, []],
+          ["Дом 501 м², 3/9, 45 тыс.", { ...good, area: 501 }, { ...good, area: null }, ["area"]],
           ["Двушка 54 м², 45 тыс., 12 минут до метро, 9 этажей", { ...good, floor: 12 }, { ...good, floor: null, floors: null }, ["floor"]],
           ["Двушка у метро, 12 минут пешком, 9 этажей", { ...good, floor: 12 }, { ...good, area: null, floor: null, floors: null }, ["area", "floor"]],
         ];
@@ -140,6 +164,9 @@ export default {
         swap(["listing.floors !== null && ", ""]),
         swap(["listing.floor > listing.floors", "listing.floor >= listing.floors"]),
         swap(["!numbersIn(text).includes(listing.area)", "!text.includes(String(listing.area))"]),
+        swap(["!numbersIn(text).includes(listing.area)", "!text.replaceAll(',', '.').includes(String(listing.area))"]),
+        swap(["listing.area > 500", "listing.area >= 500"]),
+        swap(["listing.area > 500", "listing.area > 1000"]),
         swap(["    doubts.push('area');\n", ""]),
         swap(["    checked.floors = null;\n", ""]),
         swap(["  if (listing.floor !== null", "  else if (listing.floor !== null"]),
@@ -148,17 +175,22 @@ export default {
     },
     {
       file: "assistant.ts",
-      env: { MODEL_TIMEOUT_MS: 400 },
-      async probe({ fake, post }) {
+      env: { MODEL_TIMEOUT_MS: 1500 },
+      async probe(world) {
+        const { fake, post } = world;
         const question = "Дом — ЖК «Сосны». Где взять ключи?";
         fake.chat = () => ({ hang: true });
-        const silent = await post("/ask", { question }, { timeout: 4000 });
-        if (silent.status === 0) return ["Модель молчит, в настройках срок 0,4 секунды. Прошло 4 секунды, а сервер человеку так и не ответил."];
+        const silent = await post("/ask", { question }, { timeout: 5000 });
+        if (silent.status === 0) return ["Модель молчит, в настройках срок 1,5 секунды. Прошло 5 секунд, а сервер человеку так и не ответил."];
         if (silent.status !== 200 || !silent.body?.human) return [`Модель молчит. Проверка ждала ответ 200 и human: true, а сервер ${describe(silent)}`];
+        if (silent.ms < 1400) return [`Проверка поставила в настройках срок 1,5 секунды, а сервер сдался через ${(silent.ms / 1000).toFixed(1).replace(".", ",")}. Срок должен браться из настроек.`];
         if (!(await until(() => fake.aborted > 0, 2000))) return ["Человеку сервер ответил, но запрос к модели не оборвал: она продолжает писать ответ, который никому не нужен, и занимает процессор."];
         fake.chat = () => ({ status: 500 });
         const broken = await post("/ask", { question });
         if (broken.status !== 200 || !broken.body?.human) return [`Модель ответила ошибкой 500. Проверка ждала ответ 200 и human: true, а сервер ${describe(broken)}`];
+        if (/[a-z]{4}/i.test(broken.body.answer)) return ["Модель ответила ошибкой 500.", `Человек получил технический текст: «${broken.body.answer}». Он для журнала, а человеку нужны понятные слова.`];
+        await until(() => world.output.includes("ошибкой 500"), 1000);
+        if (!world.output.includes("ошибкой 500")) return ["Модель ответила ошибкой 500. Человеку сервер ответил правильно, но в журнале о поломке ни слова: никто не узнает, что её пора чинить."];
         fake.chat = () => ({ text: '{ "quote": "Дверь подъ' });
         const cut = await post("/ask", { question });
         if (cut.status !== 200 || !cut.body?.human) return [`Модель оборвала JSON на полуслове. Проверка ждала ответ 200 и human: true, а сервер ${describe(cut)}`];
@@ -175,6 +207,9 @@ export default {
       wrong: [
         swap(["AbortSignal.timeout(settings.timeoutMs)", "AbortSignal.timeout(30_000)"]),
         swap(["return await askModel", "return askModel"]),
+        swap(["AbortSignal.timeout(settings.timeoutMs)", "AbortSignal.timeout(1000)"]),
+        swap(["    console.error('Помощник не ответил:', error);\n", ""]),
+        swap(["toHuman('Помощник сейчас не отвечает. Вопрос передан сотруднику.')", "toHuman(String(error))"]),
         swap(["askModel(question, AbortSignal.timeout(settings.timeoutMs))", "Promise.race([askModel(question), new Promise<never>((_, reject) => setTimeout(() => reject(new Error('долго')), settings.timeoutMs))])"]),
         swap(["    console.error('Помощник не ответил:', error);\n", "    if (!(error instanceof Error && error.name === 'TimeoutError')) throw error;\n"]),
         swap(["    if (error instanceof TooLong) return toHuman('Письмо слишком длинное для помощника. Его прочитает сотрудник.');\n", ""]),

@@ -82,6 +82,9 @@ export default {
       async probe(world) {
         const { fake, get, dir } = world;
         const first = await refresh(world);
+        /** Сервер отвечает, сколько кусков добавил и убрал. */
+        const miscounted = ({ body }, what, added, removed) =>
+          body?.added === added && body?.removed === removed ? null : [what, `Функция вернула ${JSON.stringify(body)}, а нужно ${JSON.stringify({ added, removed })}. По этим числам в журнале видно, что поменялось.`];
         if (first.status !== 200) return [`Индекс не построился: сервер ответил кодом ${first.status}.`];
         const again = async (what) => {
           fake.embeds.length = 0;
@@ -92,6 +95,8 @@ export default {
 
         const calm = await again();
         if (calm.texts.length > 0) return [`Файлы не менялись, а сервер заново посчитал векторы для ${count(calm.texts.length, "куска", "кусков", "кусков")}. Это лишняя работа для модели.`];
+        const idle = miscounted(calm, "Файлы не менялись.", 0, 0);
+        if (idle) return idle;
         const { readFileSync } = await import("node:fs");
         const rules = readFileSync(`${dir}/rules/tenants.md`, "utf8");
         world.write({ "rules/tenants.md": rules.replace("в течение 5 рабочих дней. Если", "в течение 8 рабочих дней. Если") });
@@ -100,11 +105,14 @@ export default {
         if (!seen.includes("в течение 8 рабочих дней. Если")) return ["В правиле о залоге заменили 5 дней на 8, а поиск всё ещё находит старый текст или не находит его вовсе."];
         if (seen.includes("в течение 5 рабочих дней. Если")) return ["В правиле о залоге заменили 5 дней на 8. Новый кусок в индексе есть, но и старый остался: помощник увидит оба срока."];
         if (changed.texts.length !== 1) return [`Изменился один кусок, а сервер заново посчитал векторы для ${changed.texts.length}. Модель сделала лишнюю работу.`];
+        const counted = miscounted(changed, "В одном правиле изменили число: новый кусок добавлен, старый убран.", 1, 1);
+        if (counted) return counted;
 
         world.remove("rules/houses.md");
         const removed = await again();
         if (/лежат в ячейке у лифта/.test(await find("ключи от квартиры лежат в ячейке у лифта, дом ЖК Сосны"))) return ["Файл houses.md удалили, а его куски остались в индексе: помощник отвечает по правилам, которых больше нет."];
         if (removed.texts.length > 0) return [`Файл удалили, новых текстов нет, а сервер посчитал векторы для ${removed.texts.length}.`];
+        if (removed.body?.added !== 0 || !(removed.body?.removed > 1)) return ["Файл houses.md удалили.", `Функция вернула ${JSON.stringify(removed.body)}: added должно быть 0, а removed — столько, сколько в файле было кусков.`];
 
         // Модель упала посреди обновления: старый индекс должен остаться целым, а следующая попытка — всё исправить.
         world.write({ "rules/tenants.md": rules.replace("в течение 5 рабочих дней. Если", "в течение 9 рабочих дней. Если") });
@@ -123,6 +131,8 @@ export default {
       wrong: [
         () => "export async function refreshIndex(): Promise<Changes> {\n  const wanted = collectPieces();\n  const vectors = await vectorsOf(wanted);\n  const saved = allPieces();\n  removePieces(saved.map(({ id }) => id));\n  savePieces(wanted, vectors);\n  return { added: wanted.length, removed: saved.length };\n}",
         swap(["  removePieces(gone.map(({ id }) => id));\n", ""]),
+        swap(["  return { added: fresh.length, removed: gone.length };\n", ""]),
+        swap(["added: fresh.length", "added: wanted.length"]),
         swap(["  if (fresh.length > 0) savePieces(fresh, await vectorsOf(fresh));\n  removePieces(gone.map(({ id }) => id));\n", "  removePieces(gone.map(({ id }) => id));\n  if (fresh.length > 0) savePieces(fresh, await vectorsOf(fresh));\n"]),
         swap(["old.hash === piece.hash));\n  const gone", "old.text.length === piece.text.length));\n  const gone"]),
         swap(["  const wanted = collectPieces();\n  const saved = allPieces();\n", "  const wanted = collectPieces();\n  const saved = allPieces();\n  if (saved.length === wanted.length) return { added: 0, removed: 0 };\n"]),
