@@ -52,7 +52,7 @@ export async function makeWorld(files, env = {}) {
     async start(more = {}) {
       world.output = "";
       const child = spawn("node", [`${dir}/src/main.ts`], {
-        env: { PATH: process.env.PATH, PORT: port, DATA_DIR: `${dir}/data`, RULES_DIR: `${dir}/rules`, MODEL_URL: fake.url, ...env, ...more },
+        env: { PATH: process.env.PATH, PORT: port, DATA_DIR: `${dir}/data`, SERVER_DIR: dir, MODEL_URL: fake.url, ...env, ...more },
       });
       world.child = child;
       child.gone = false;

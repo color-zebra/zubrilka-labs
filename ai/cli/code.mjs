@@ -81,7 +81,7 @@ export function writeFiles(dir, files) {
   }
 }
 
-const isOurs = (name) => /^(src|rules)\/|^contracts\.json$/.test(name);
+const isOurs = (name) => /^(src|rules)\/|^(contracts\.json|questions\.tsv)$/.test(name);
 /** Код ученика; остальное, если он туда что-то положил, не трогаем. */
 export const readMine = () => Object.fromEntries(Object.entries(readFiles(SERVER)).filter(([name]) => isOurs(name)).map(([name, text]) => [name, text.replaceAll("\r\n", "\n")]));
 

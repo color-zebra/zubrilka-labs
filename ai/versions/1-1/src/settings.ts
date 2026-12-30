@@ -3,7 +3,8 @@ const number = (name: string, fallback: number) => Number(process.env[name] ?? f
 
 export const settings = {
   port: number('PORT', 3000),
-  rulesDir: process.env.RULES_DIR ?? 'rules',
+  /** Папка с правилами. */
+  rulesDir: `${process.env.SERVER_DIR ?? '.'}/rules`,
   dataDir: process.env.DATA_DIR ?? 'data',
 
   /** Где отвечает Ollama. */

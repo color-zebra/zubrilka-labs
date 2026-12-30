@@ -3,10 +3,12 @@ name: zubrilka-ai
 services:
   # Модели. Скачивает их команда lab models, лежат они в томе models.
   ollama:
+    # Готовый образ, 80 МБ. Не скачался — Docker соберёт такой же сам из ./ollama.
+    image: ghcr.io/color-zebra/zubrilka-labs/ollama:0.17.7-1
     build: ./ollama
     init: true
     volumes:
-      - models:/root/.ollama
+      - ${MODELS_DIR:-models}:/root/.ollama
     ports:
       - "127.0.0.1:54611:11434"
 
@@ -22,7 +24,7 @@ services:
       MODEL_THREADS: ${MODEL_THREADS:-4}
       PORT: 3000
       DATA_DIR: /data
-      RULES_DIR: /workspace/server/rules
+      SERVER_DIR: /workspace/server
     volumes:
       - ./app:/app:ro
       - ./workspace:/workspace:ro

@@ -2,11 +2,8 @@
 import { readFileSync } from "node:fs";
 import { LAB, sleep, Stop } from "./world.mjs";
 
-export const MODELS = [
-  ["qwen3:1.7b", "отвечает людям", 1.4],
-  ["qwen3:0.6b", "маленькая, для урока 1-6", 0.5],
-  ["embeddinggemma:300m-qat-q4_0", "превращает текст в вектор, с урока 1-2", 0.2],
-];
+/** [имя, зачем нужна, сколько гигабайт]. Отдельным файлом, чтобы кэш моделей в CI сбрасывался, только когда меняется этот список. */
+export const MODELS = JSON.parse(readFileSync(`${LAB}/data/models.json`, "utf8"));
 const OLLAMA = process.env.MODEL_URL;
 const NO_OLLAMA = `Ollama не отвечает по адресу ${OLLAMA}. Поднимите её: docker compose up -d. Журнал: docker compose logs ollama`;
 
@@ -85,4 +82,29 @@ export async function parseLive(value) {
   console.log(`Объявление: ${text}`);
   const { answer, seconds: took } = await call("POST", "/listings/parse", { text });
   console.log(`\n${Object.entries(answer.listing).map(([name, field]) => `  ${name.padEnd(8)}${field}`).join("\n")}\n\nПроверить человеку: ${answer.doubts.join(", ") || "ничего"}. Заняло ${seconds(took)}.`);
+}
+
+const AS = { лида: "key-lida", тимур: "key-timur", нина: "key-nina" };
+/** Кто спрашивает: lab ask "…" Лида. Без имени — человек, который не вошёл на сайт. */
+export function whoIs(name) {
+  if (!name) return {};
+  const key = AS[name.normalize("NFC").toLowerCase()];
+  if (!key) throw new Stop(`Жильца «${name}» нет. Есть: Лида, Тимур, Нина.`);
+  return { authorization: `Bearer ${key}` };
+}
+
+/** Что нашёл поиск, без ответа модели. */
+export async function findLive(question, headers) {
+  if (!question) throw new Stop('Что искать? Например: lab find "Когда вернут залог?"');
+  const { answer } = await call("GET", `/search?q=${encodeURIComponent(question)}`, undefined, headers);
+  console.log(answer.map(({ text, score }, i) => `${i + 1}. Похожесть ${score.toFixed(2).replace(".", ",")}\n${text.trim()}`).join("\n\n"));
+}
+
+/** Проверка поиска на вопросах Веры. */
+export async function searchLive(mode) {
+  const words = mode?.normalize("NFC") === "слова";
+  if (mode && !words) throw new Stop("Как искать? lab search — по смыслу, lab search слова — по смыслу и по словам вместе.");
+  const { answer, seconds: took } = await call("GET", `/search/check${words ? "?words" : ""}`);
+  console.log(`Нужная фраза в первых трёх кусках: ${answer.found} из ${answer.total}. Заняло ${seconds(took)}.`);
+  if (answer.missed.length > 0) console.log(`\nНе нашлось:\n${answer.missed.map((question) => `  ${question}`).join("\n")}`);
 }

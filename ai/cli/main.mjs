@@ -13,9 +13,11 @@ const HELP = `Команды лаборатории (перед каждой —
 
 Поговорить с настоящей моделью через ваш сервер:
 
-  ask "вопрос"     спросить помощника
+  ask "вопрос"     спросить помощника; ask "вопрос" Лида — от имени жильца (с урока 1-2)
   letter           послать ему длинное письмо жильца
   parse 1          разобрать объявление: 1, 2, 3 или свой текст в кавычках
+  find "вопрос"    показать, какие куски нашёл поиск (с урока 1-2)
+  search           проверить поиск на 36 вопросах; search слова — вместе с поиском по словам (с урока 1-2)
 
 Уроки: ${lessons.join(", ")}`;
 
@@ -67,9 +69,12 @@ try {
     const lesson = getLesson(first);
     console.log(readSolution(lesson, getTask(await loadLesson(lesson), second)));
   } else if (command === "models") await (await live()).models();
-  else if (command === "ask") await (await live()).askLive(first);
+  else if (command === "ask") await (await live()).askLive(first, (await live()).whoIs(second));
   else if (command === "letter") await (await live()).letter();
   else if (command === "parse") await (await live()).parseLive(first);
+  else if (command === "find") await (await live()).findLive(first, (await live()).whoIs(second));
+  else if (command === "search") await (await live()).searchLive(first);
+  else if (command === "real") ok = await (await import("./real.mjs")).real();
   else if (command === "selftest") ok = await (await import("./selftest.mjs")).selftest(first && getLesson(first), second && Number(second), Number(third ?? 1));
   else {
     if (command && command !== "help") console.log(`Команды «${command}» нет.\n`);

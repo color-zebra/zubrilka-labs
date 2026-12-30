@@ -5,7 +5,8 @@
 
 - [db](db/README.md) — серия «Базы данных».
 - [server](server/README.md) — серия «Серверная инженерия».
-- [ml](ml/README.md) — серия «Продуктовый инженер с ИИ».
+- [ml](ml/README.md) — серия «Продуктовый инженер с ИИ», своя модель.
+- [ai](ai/README.md) — та же серия, ИИ в продакшене.
 
 Нужен Docker с Compose: Docker Desktop на Windows и Mac или Docker Engine на Linux.
 
