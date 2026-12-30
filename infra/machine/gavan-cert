@@ -1,17 +1,17 @@
 #!/bin/bash
-# Заказывает и продлевает справки сайта у удостоверяющего центра лаборатории. В жизни это certbot: папки и порядок работы те же.
+# Заказывает и продлевает сертификаты сайта у удостоверяющего центра лаборатории. В жизни это certbot: папки и порядок работы те же.
 set -e
 home=${GAVAN_CERT_HOME:-/etc/gavan-cert}
 usage() {
   cat <<'TEXT'
-gavan-cert issue uborka.gavan.example [ещё имя …]   заказать справку на эти имена: одну на все
-gavan-cert renew                                    продлить справки, которым осталось меньше 30 дней
-gavan-cert list                                     какие справки есть, на какие имена и до какого числа
+gavan-cert issue uborka.gavan.example [ещё имя …]   заказать сертификат на эти имена: один на все
+gavan-cert renew                                    продлить сертификаты, которым осталось меньше 30 дней
+gavan-cert list                                     какие сертификаты есть, на какие имена и до какого числа
 
 Готовое лежит в /etc/gavan-cert/live/<первое имя>/:
-  cert.pem       справка сайта
-  chain.pem      справка промежуточного центра
-  fullchain.pem  обе подряд
+  cert.pem       сертификат сайта
+  chain.pem      сертификат помощника, промежуточный
+  fullchain.pem  оба подряд
   privkey.pem    закрытый ключ
 После каждого продления renew запускает все исполняемые файлы из /etc/gavan-cert/hooks.
 TEXT
@@ -19,7 +19,7 @@ TEXT
 issue() {
   local first=$1 name names='' work
   for name in "$@"; do
-    [[ $name =~ ^[a-z0-9.-]+\.gavan\.example$ ]] || { echo "Отказ: имя $name не ваше, центр выдаёт справки только на имена в gavan.example" >&2; return 1; }
+    [[ $name =~ ^[a-z0-9.-]+\.gavan\.example$ ]] || { echo "Отказ: имя $name не ваше, центр выдаёт сертификаты только на имена в gavan.example" >&2; return 1; }
     names+="${names:+,}DNS:$name"
   done
   work=$(mktemp -d)
@@ -34,7 +34,7 @@ issue() {
   cat "$work/cert.pem" /keys/ca/inter.crt >"$home/live/$first/fullchain.pem"
   echo "$*" >"$home/renewal/$first.conf"
   find "$work" -delete
-  echo "Справка на $* готова: $home/live/$first/"
+  echo "Сертификат на $* готов: $home/live/$first/"
 }
 [ "$(id -u)" = 0 ] || { echo 'Нужны права root: sudo gavan-cert …' >&2; exit 1; }
 case ${1:-} in

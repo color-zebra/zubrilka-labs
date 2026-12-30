@@ -1,5 +1,5 @@
 [Unit]
-Description=Продление справок сайта
+Description=Продление сертификатов сайта
 
 [Service]
 Type=oneshot

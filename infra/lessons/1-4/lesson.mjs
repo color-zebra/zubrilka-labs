@@ -59,7 +59,7 @@ export default {
         return [await opensTrouble({ ...app, name: FOTO }), await opensTrouble(app), await neighborTrouble()];
       },
       right: [
-        { name: "две справки, два раздела server", run: `# на door
+        { name: "два сертификата, два раздела server", run: `# на door
 sudo gavan-cert issue ${FOTO}
 sudo sed -i 's/ ${FOTO};/;/' ${CONF}
 sudo tee /etc/nginx/conf.d/foto.conf >/dev/null <<'END'
@@ -74,18 +74,18 @@ END
 sudo systemctl reload nginx` },
       ],
       wrong: [
-        { name: "справка только на второе имя", heals: false, run: `# на door\nsudo gavan-cert issue ${FOTO}\nsudo sed -i 's|live/uborka|live/foto|' ${CONF}\nsudo systemctl reload nginx` },
-        { name: "справку заказали, а nginx не перечитал", run: `# на door\nsudo gavan-cert issue ${NAME} ${FOTO}` },
+        { name: "сертификат только на второе имя", heals: false, run: `# на door\nsudo gavan-cert issue ${FOTO}\nsudo sed -i 's|live/uborka|live/foto|' ${CONF}\nsudo systemctl reload nginx` },
+        { name: "сертификат заказали, а nginx не перечитал", run: `# на door\nsudo gavan-cert issue ${NAME} ${FOTO}` },
       ],
     },
     {
-      note: "Проматываю три месяца: справки стареют, приходит ночь продления. И так два раза…",
+      note: "Проматываю три месяца: сертификаты стареют, приходит ночь продления. И так два раза…",
       async probe() {
         for (const time of ["первого", "второго"]) {
           const fresh = await Promise.all(names.map(serialOf));
           await ageCerts();
           const aged = await until(async () => (await Promise.all(names.map(serialOf))).every((serial, i) => serial && serial !== fresh[i]), 5000, 200);
-          if (!aged) return "  Справки в /etc/gavan-cert обновились, nginx перечитал настройки, а гостям показывают прежнюю. Откуда он её берёт?";
+          if (!aged) return "  Сертификаты в /etc/gavan-cert обновились, nginx перечитал настройки, а гостям показывают прежний. Откуда он его берёт?";
           for (const name of names) {
             const trouble = await opensTrouble({ ...app, name });
             if (trouble) return trouble;
