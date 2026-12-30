@@ -92,7 +92,7 @@ export default {
         });
         if (respelled) return [respelled];
 
-        const later = await comeIn("Прошёл час. Ольга с нового телефона вводит", new Browser("198.51.100.20"), OLGA);
+        const later = await comeIn("Прошёл час (HOUR, шесть секунд). Ольга с нового телефона вводит", new Browser("198.51.100.20"), OLGA);
         return [later];
       },
       right: [
@@ -158,7 +158,7 @@ export default {
         if (patient) return [patient];
 
         await hourLater();
-        const later = await comeIn("Прошёл час. Игорь с нового ноутбука вводит", new Browser("198.51.100.2"), IGOR);
+        const later = await comeIn("Прошёл час (HOUR, шесть секунд). Игорь с нового ноутбука вводит", new Browser("198.51.100.2"), IGOR);
         return [later];
       },
       right: [

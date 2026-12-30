@@ -84,7 +84,7 @@ export default {
 
         // Отказ не навсегда. И все просьбы разом.
         await hourLater();
-        const later = await entersByCode("Прошёл час. Хозяин номера, на который приходил вор,", VICTIM, "198.51.100.3");
+        const later = await entersByCode("Прошёл час (HOUR, шесть секунд). Хозяин номера, на который приходил вор,", VICTIM, "198.51.100.3");
         if (later) return [later];
         const rushed = await withinHour(async () => {
           const race = await steal(60, () => "+79001000055", () => from("198.51.100.9"), 60);

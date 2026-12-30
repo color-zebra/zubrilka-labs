@@ -239,7 +239,7 @@ export default {
         // Прошёл час, и Ольга вспомнила ещё одного друга.
         await hourLater();
         const more = await call(olga, "eshchedrug@example.com");
-        return passed(more.reply) && more.letter ? [] : [`  Прошёл час. Ольга зовёт ещё одного друга: ответ ${said(more.reply)}. Сломан честный запрос.`];
+        return passed(more.reply) && more.letter ? [] : [`  Прошёл час (HOUR, шесть секунд). Ольга зовёт ещё одного друга: ответ ${said(more.reply)}. Сломан честный запрос.`];
       },
       right: [
         // Чужой список — отказ, свой — как был.
