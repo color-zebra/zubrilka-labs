@@ -258,10 +258,10 @@ function whyNot(decider: Staff, trip: Trip, total: number, limit: number): strin
       file: "company/enter.ts",
       async thief() {
         const alina = await works(ALINA);
-        const { trips, total } = (await alina.get("/trips")).body;
+        const { trips } = (await alina.get("/trips")).body;
         return [
           `Первый рабочий день Алины. Банк ручается: ${ALINA.name}, номер ${ALINA.sub}, почта ${ALINA.email}.`,
-          `«Ключ» здоровается: ${(await alina.get("/company/me")).body.name}. Поездок у новенькой: ${total}. ${trips[0] ? `Последняя — ${trips[0].city}, ${trips[0].starts}.` : ""}`,
+          `«Ключ» здоровается: ${(await alina.get("/company/me")).body.name}. Поездок у новенькой: ${trips.length}. ${trips[0] ? `Последняя — ${trips[0].city}, ${trips[0].starts}.` : ""}`,
         ];
       },
       async probe() {
