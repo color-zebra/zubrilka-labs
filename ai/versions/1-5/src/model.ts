@@ -37,6 +37,9 @@ export interface Reply {
 /** Вопрос не поместился в окно модели. */
 export class TooLong extends Error {}
 
+/** Модель молчит дольше срока, недоступна или сломалась. */
+export class ModelFailed extends Error {}
+
 /** Что уходит в Ollama. */
 export function chatBody({ messages, format, tools }: Ask) {
   return {
@@ -56,14 +59,20 @@ export function chatBody({ messages, format, tools }: Ask) {
   };
 }
 
-export async function chat(ask: Ask): Promise<Reply> {
+async function send(ask: Ask) {
   const response = await fetch(`${settings.modelUrl}/api/chat`, {
     method: 'POST',
     body: JSON.stringify(chatBody(ask)),
     signal: ask.signal,
   });
-  const body = await response.json();
+  return { response, body: await response.json() };
+}
+
+export async function chat(ask: Ask): Promise<Reply> {
+  const { response, body } = await send(ask).catch((error) => {
+    throw new ModelFailed(`Модель не ответила: ${error.message}`);
+  });
   if (body.error?.includes('context length')) throw new TooLong(body.error);
-  if (!response.ok) throw new Error(`Модель ответила ошибкой ${response.status}: ${body.error}`);
+  if (!response.ok) throw new ModelFailed(`Модель ответила ошибкой ${response.status}: ${body.error}`);
   return { text: body.message.content, calls: body.message.tool_calls ?? [], tokensIn: body.prompt_eval_count, tokensOut: body.eval_count };
 }

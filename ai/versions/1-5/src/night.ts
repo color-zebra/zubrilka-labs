@@ -1,6 +1,6 @@
 // Ночная смена: берёт объявления по одному, отдаёт агенту и записывает, что он предложил.
 import { reviewListing } from './agent.ts';
-import { TooLong } from './model.ts';
+import { ModelFailed, TooLong } from './model.ts';
 import { hasProposal, lastNight, proposalsOf, saveProposal, type Verdict } from './proposals.ts';
 import { loadProgress, saveProgress } from './progress.ts';
 import { newListings, resetQueue, statuses } from './queue.ts';
@@ -14,6 +14,10 @@ async function review(night: number, listing: ReturnType<typeof newListings>[num
     return await reviewListing(night, listing);
   } catch (error) {
     if (error instanceof TooLong) return { decision: 'human', reason: 'Переписка с моделью не поместилась в окно.' };
+    if (error instanceof ModelFailed) {
+      console.error(`Смена ${night}, объявление № ${listing.id}:`, error);
+      return { decision: 'human', reason: 'Модель не ответила.' };
+    }
     throw error;
   }
 }

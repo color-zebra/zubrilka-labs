@@ -33,7 +33,7 @@ const ANSWER_FORMAT = {
 const toHuman = (answer: string): Answer => ({ answer, quote: null, human: true });
 
 async function askModel(question: string, user: User, signal: AbortSignal): Promise<Answer> {
-  const pieces = await search(question, user);
+  const pieces = await search(question, user, 3, signal);
   const sections = pieces.map(({ text }, i) => `Раздел ${i + 1}. ${text}`);
   const { text, tokensIn } = await chat({
     messages: [

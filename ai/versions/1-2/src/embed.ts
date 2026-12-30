@@ -4,7 +4,8 @@ import { settings } from './settings.ts';
 /** Эта модель просит подсказать, что перед ней: вопрос или документ. Так написано в её описании. */
 const PREFIX = { question: 'task: search result | query: ', document: 'title: none | text: ' };
 
-export async function embed(texts: string[], kind: keyof typeof PREFIX): Promise<number[][]> {
+/** signal — сигнал отмены: вектор вопроса тоже нельзя ждать вечно. */
+export async function embed(texts: string[], kind: keyof typeof PREFIX, signal?: AbortSignal): Promise<number[][]> {
   const response = await fetch(`${settings.modelUrl}/api/embed`, {
     method: 'POST',
     body: JSON.stringify({
@@ -12,6 +13,7 @@ export async function embed(texts: string[], kind: keyof typeof PREFIX): Promise
       input: texts.map((text) => PREFIX[kind] + text),
       options: { num_thread: settings.threads },
     }),
+    signal,
   });
   const body = await response.json();
   if (!response.ok) throw new Error(`Модель векторов ответила ошибкой ${response.status}: ${body.error}`);

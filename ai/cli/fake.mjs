@@ -47,7 +47,7 @@ export function vectorOf(text) {
  * В вопросе: seen — что увидела модель, last — последнее сообщение человека, model, format, messages, number — какой это вызов по счёту.
  */
 export async function startFake() {
-  const fake = { chats: [], embeds: [], aborted: 0, chat: () => ({ text: "Привет!" }), embedFails: false };
+  const fake = { chats: [], embeds: [], aborted: 0, chat: () => ({ text: "Привет!" }), embedFails: false, embedHangs: false };
   const server = http.createServer(async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
@@ -63,6 +63,7 @@ export async function startFake() {
     }
     if (request.url === "/api/embed") {
       const texts = [body.input].flat();
+      if (fake.embedHangs) return;
       if (fake.embedFails) return send(500, { error: "model runner has unexpectedly stopped" });
       fake.embeds.push({ model: body.model, texts });
       return send(200, { model: body.model, embeddings: texts.map((text) => vectorOf(text.replace(/^task: .*?query: |^title: .*? \| text: /s, ""))) });

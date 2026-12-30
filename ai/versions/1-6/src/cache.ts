@@ -1,11 +1,15 @@
 // Кэш ответов: на повторный вопрос модель не тратим. Живёт в памяти, поэтому после перезапуска он пуст.
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
-import { answer, type Answer } from './assistant.ts';
+import { answer as think, type Answer } from './assistant.ts';
+import { logged } from './journal.ts';
 import { settings } from './settings.ts';
 import type { User } from './users.ts';
 
 const cache = new Map<string, Answer>();
+
+/** Отвечает модель, и работа попадает в журнал. Готового ответа из кэша там не будет: модель не работала. */
+const answer = (question: string, user: User) => logged('ответ жильцу', () => think(question, user));
 
 /** Отпечаток правил и договоров: изменилась хоть одна буква — отпечаток другой. */
 export function rulesVersion(): string {

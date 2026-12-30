@@ -24,9 +24,10 @@ export async function selftest(only, onlyTask, times) {
   const began = Date.now();
   const jobs = [];
   for (const lesson of lessons.filter((name) => !only || name === only)) {
-    const { tasks } = await loadLesson(lesson);
+    const { tasks, wiring = [] } = await loadLesson(lesson);
     const finished = await lessonCode(lesson, tasks.length);
     if (!onlyTask) jobs.push({ name: `${lesson}: типы в коде начала`, run: async () => checkTypes(await lessonCode(lesson)) }, { name: `${lesson}: типы в эталонах`, run: async () => checkTypes(finished) });
+    if (!onlyTask) for (const scene of wiring) jobs.push({ name: `${lesson}, готовый код: ${scene.name}`, times, run: () => checkTask(scene, finished) });
     for (const [index, task] of tasks.entries()) {
       if (onlyTask && onlyTask !== index + 1) continue;
       const name = `${lesson}, задание ${index + 1}`;
@@ -47,7 +48,11 @@ export async function selftest(only, onlyTask, times) {
     const last = lessons.at(-1);
     const all = await lessonCode(last, (await loadLesson(last)).tasks.length);
     // Урок 1-1 — исключение: в 1-6 объявления разбирают уже две модели, и ответ сервера другой. Ученику об этом скажет lab check.
-    for (const lesson of lessons.slice(1, -1)) for (const [i, task] of (await loadLesson(lesson)).tasks.entries()) jobs.push({ name: `${lesson}, задание ${i + 1}: проходит с кодом урока ${last}`, times, run: () => checkTask(task, all) });
+    for (const lesson of lessons.slice(1, -1)) {
+      const { tasks, wiring = [] } = await loadLesson(lesson);
+      for (const [i, task] of tasks.entries()) jobs.push({ name: `${lesson}, задание ${i + 1}: проходит с кодом урока ${last}`, times, run: () => checkTask(task, all) });
+      for (const scene of wiring) jobs.push({ name: `${lesson}, готовый код с уроком ${last}: ${scene.name}`, times, run: () => checkTask(scene, all) });
+    }
   }
   // Миры друг от друга не зависят, поэтому идут по несколько сразу. Больше процессора — больше сразу, но не жадничаем.
   let failures = 0;

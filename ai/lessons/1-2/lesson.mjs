@@ -234,4 +234,17 @@ export default {
       ],
     },
   ],
+  // Готовый код: ученик его не пишет, а самопроверка смотрит.
+  wiring: [
+    {
+      name: "модель векторов молчит — человек получает запасной ответ в срок",
+      env: { MODEL_TIMEOUT_MS: 1000 },
+      async probe(world) {
+        await world.post("/index/refresh", {}, { timeout: 10_000 });
+        world.fake.embedHangs = true;
+        const { body } = await world.post("/ask", { question: "Когда вернут залог?" });
+        return body?.human ? [] : [`Пришло: ${JSON.stringify(body)}`];
+      },
+    },
+  ],
 };

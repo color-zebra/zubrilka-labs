@@ -16,7 +16,7 @@ export function nearest(vector: number[], user: User, limit: number): Found[] {
     .slice(0, limit);
 }
 
-export async function search(question: string, user: User, limit = 3): Promise<Found[]> {
-  const [vector] = await embed([question], 'question');
+export async function search(question: string, user: User, limit = 3, signal?: AbortSignal): Promise<Found[]> {
+  const [vector] = await embed([question], 'question', signal);
   return nearest(vector, user, limit);
 }

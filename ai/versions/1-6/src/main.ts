@@ -43,7 +43,7 @@ const routes: Record<string, Handler> = {
   'POST /ask': async (request) => {
     await indexReady();
     const { question } = await readBody(request);
-    return logged('ответ жильцу', () => answerOnce(question, userOf(request)));
+    return answerOnce(question, userOf(request));
   },
   'GET /search': async (request) => {
     await indexReady();

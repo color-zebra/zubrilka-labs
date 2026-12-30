@@ -176,4 +176,17 @@ export default {
       ],
     },
   ],
+  // Готовый код: ученик его не пишет, а самопроверка смотрит.
+  wiring: [
+    {
+      name: "ответ из кэша в журнал не попадает: модель не работала",
+      async probe(world) {
+        world.fake.chat = ({ last }) => ({ json: { section: 1, quote: /Раздел 1\. .*? → .*?\n\n(.{40,150}?\.)/s.exec(last)[1], answer: "Да." } });
+        const today = async () => (await world.get("/bill")).body.days.filter(({ day }) => day === new Date().toISOString().slice(0, 10)).map(({ calls }) => calls).join();
+        for (let i = 0; i < 3; i += 1) await world.post("/ask", { question: "Когда вернут залог?" }, { timeout: 10_000 });
+        const seen = await today();
+        return seen === "1" ? [] : [`Вопросов три, модель отвечала один раз, а в журнале за сегодня: ${seen || "пусто"}`];
+      },
+    },
+  ],
 };

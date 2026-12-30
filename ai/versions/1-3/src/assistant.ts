@@ -37,7 +37,7 @@ const toHuman = (answer: string, reason: string): Answer => ({ answer, quote: nu
 const UNSURE = 'Помощник не уверен в ответе. Вопрос передан сотруднику.';
 
 async function askModel(question: string, user: User, signal: AbortSignal): Promise<Answer> {
-  const pieces = await search(question, user);
+  const pieces = await search(question, user, 3, signal);
   const sections = pieces.map(({ text }) => text);
   const { text, tokensIn } = await chat({
     messages: [

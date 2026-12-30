@@ -283,4 +283,20 @@ export default {
       ],
     },
   ],
+  // Готовый код: ученик его не пишет, а самопроверка смотрит.
+  wiring: [
+    {
+      name: "модель молчит или ломается на одном объявлении — его смотрит человек, смена идёт дальше",
+      env: { MODEL_TIMEOUT_MS: 700 },
+      async probe(world) {
+        world.fake.chat = (ask) => (about(ask).id === 702 ? { hang: true } : about(ask).id === 703 ? { status: 500 } : honest(ask));
+        await start(world, true);
+        const seen = await finished(world);
+        const problem = complete(world, seen, "Модель молчит на 702 и ломается на 703.");
+        if (problem) return problem;
+        const decisions = seen.proposals.map(({ listing, decision }) => `${listing} ${decision}`).sort().join();
+        return decisions === "701 publish,702 human,703 human,704 publish,705 publish" ? [] : [decisions];
+      },
+    },
+  ],
 };
