@@ -40,6 +40,32 @@ node capture/pack.mjs wrong-refund ./out/refund-today
 docker compose down -v
 ```
 
+## Третий стенд: «Ключ» весной и летом 2032 года
+
+Папка `year-2032/` — отдельный стенд для дел о входе и правах. С первым стендом у него общий только сборщик, образ свой:
+в нём есть клиент Redis.
+
+| Где | Что |
+|---|---|
+| `year-2032/app/src/` | Небольшой сервер на NestJS: вход, сессии и счётчики в Redis, компании с отделами, поездки, приём каталога банка |
+| `year-2032/database/init.sql` | Три компании, 489 сотрудников, 588 поездок и 6000 гостей |
+| `year-2032/capture/days/` | Кто и что делал в этот день: `bank` — 29 апреля, `hall` — 5 августа |
+| `year-2032/capture/catalog.mjs` | Каталог банка: раз в сорок минут присылает перемены и ведёт свой журнал |
+| `still-approves/`, `hall-locked/` | Дела: сырой вывод и программа, которая считает из него таблицы |
+
+Люди в сценариях ведут себя одинаково при каждом прогоне: случайные числа начинаются с `seed`. Номера запросов и сессий каждый раз
+новые.
+
+```bash
+cd year-2032
+docker compose build server-1
+node capture/capture.mjs bank ./out             # 81 минута; hall — 130. Короткие пробы: bank-smoke, hall-smoke
+node capture/pack.mjs still-approves ./out/bank
+docker compose down -v
+```
+
+Два дела можно снимать рядом, если дать второму своё имя: `COMPOSE_PROJECT_NAME=<имя> node capture/capture.mjs hall ./out`.
+
 ## Снять заново
 
 ```bash
