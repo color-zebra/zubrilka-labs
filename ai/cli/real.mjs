@@ -2,6 +2,7 @@
 import { startFake, tokensOf } from "./fake.mjs";
 
 const SMALL = "qwen3:0.6b";
+const AGENT = "qwen3:1.7b"; // младшая модель инструмент зовёт не всегда, а сверяем форму ответа, не её выбор
 const EMBEDDER = "embeddinggemma:300m-qat-q4_0";
 const long = "Мы с сестрой переезжаем и хотим рассказать всё по порядку. ".repeat(40);
 const schema = { type: "object", properties: { floor: { type: ["integer", "null"] }, pets: { enum: ["yes", "no", "unknown"] } }, required: ["floor", "pets"] };
@@ -21,7 +22,7 @@ export async function real() {
     ["длинный вопрос молча обрезан до размера окна", "/api/chat", chat(long_, { num_ctx: 512, num_predict: 5 }), ({ status, body }) => [status, body.prompt_eval_count]],
     ["длинный вопрос с запретом обрезки — ошибка", "/api/chat", chat({ ...long_, truncate: false }, { num_ctx: 512 }), ({ status, body }) => [status, body.error?.includes("context length")]],
     ["ответ по схеме: все поля на месте, null разрешён", "/api/chat", chat({ format: schema }), ({ status, body }) => [status, Object.keys(JSON.parse(body.message.content)).join()]],
-    ["вызов инструмента приходит в tool_calls, аргументы — объектом", "/api/chat", chat({ tools: [weather], messages: [{ role: "user", content: "Какая погода в Казани? Вызови инструмент weather." }] }), ({ status, body }) => [status, body.message.tool_calls?.[0].function.name, typeof body.message.tool_calls?.[0].function.arguments]],
+    ["вызов инструмента приходит в tool_calls, аргументы — объектом", "/api/chat", chat({ model: AGENT, tools: [weather], messages: [{ role: "user", content: "Какая погода в Казани? Вызови инструмент weather." }] }), ({ status, body }) => [status, body.message.tool_calls?.[0].function.name, typeof body.message.tool_calls?.[0].function.arguments]],
   ];
   let ok = true;
   const say = (good, what, details = "") => (console.log(`${good ? "OK  " : "ПЛОХО"} ${what}${details}`), (ok &&= good));
