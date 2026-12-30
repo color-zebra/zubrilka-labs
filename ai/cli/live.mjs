@@ -187,14 +187,15 @@ export async function nightLive(mode) {
 export async function billLive() {
   const { answer: { days, hour } } = await call("GET", "/bill");
   if (days.length === 0) return console.log("В сводке пусто.");
+  const today = new Date().toISOString().slice(0, 10);
   const features = [...new Set(days.map(({ feature }) => feature))];
   for (const feature of features) {
     console.log(`\n${feature}\n${"день".padEnd(12)}${"работ".padStart(7)}${"секунд".padStart(8)}${"рублей".padStart(8)}${"человеку".padStart(10)}`);
     for (const row of days.filter((other) => other.feature === feature)) {
       const cost = ((row.seconds / 3600) * hour).toFixed(1).replace(".", ",");
-      console.log(`${row.day.padEnd(12)}${String(row.calls).padStart(7)}${String(Math.round(row.seconds)).padStart(8)}${cost.padStart(8)}${(row.humanShare === null ? "—" : `${Math.round(row.humanShare)} %`).padStart(10)}`);
+      console.log(`${(row.day === today ? "сегодня" : row.day).padEnd(12)}${String(row.calls).padStart(7)}${String(Math.round(row.seconds)).padStart(8)}${cost.padStart(8)}${(row.humanShare === null ? "—" : `${Math.round(row.humanShare)} %`).padStart(10)}`);
     }
   }
   const total = days.reduce((sum, row) => sum + row.seconds, 0);
-  console.log(`\nВсего модель работала ${Math.round(total / 60)} минут. Час сервера стоит ${hour} ₽.`);
+  console.log(`\nВсего модель работала ${Math.floor(total / 3600)} ч ${Math.round((total % 3600) / 60)} мин. Час сервера стоит ${hour} ₽.`);
 }

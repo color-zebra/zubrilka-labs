@@ -19,19 +19,28 @@ const firstMessages = ({ id, address, rooms, price, text }: NewListing): Progres
   { role: 'user', content: `Объявление № ${id}. Дом: ${address}. Комнат: ${rooms}. Цена: ${price} ₽ в месяц.\nТекст хозяина: ${text}` },
 ];
 
-/** Решение, если модель его сдала. */
-function verdictIn({ calls }: Reply): Verdict | null {
+/** Без этих проверок решение не принимаем. */
+const NEEDED = ['price_range', 'find_address'];
+
+/** Решение, если модель его сдала. Сдала вместе с просьбами или без проверок, то есть не прочитав ответов, — не считается. */
+function verdictIn({ messages }: Progress, { calls }: Reply): Verdict | null {
   const args = calls.find((call) => call.function.name === 'propose')?.function.arguments;
-  if (!args) return null;
+  if (!args || calls.length > 1 || NEEDED.some((name) => !messages.some((message) => message.tool_name === name))) return null;
   const decision = (['publish', 'ask_owner', 'human'] as const).find((known) => known === args.decision);
   return { decision: decision ?? 'human', reason: String(args.reason ?? 'причину агент не назвал') };
 }
 
+const TOO_EARLY = 'Решение не принято: сначала узнай цену и проверь дом.';
+
 /** Вызывает всё, что попросила модель, и дописывает в переписку её просьбу и ответы. */
 function runCalls({ messages }: Progress, { text, calls }: Reply) {
-  messages.push({ role: 'assistant', content: text, tool_calls: calls });
-  for (const call of calls) messages.push({ role: 'tool', tool_name: call.function.name, content: runTool(call.function) });
-  if (calls.length === 0) messages.push({ role: 'user', content: 'Сдай решение: вызови propose.' });
+  // Решение вместе с просьбами — догадка: ответов модель ещё не видела. В переписку его не берём, пусть решит заново.
+  const asked = calls.length > 1 ? calls.filter((call) => call.function.name !== 'propose') : calls;
+  messages.push({ role: 'assistant', content: text, tool_calls: asked });
+  for (const { function: call } of asked) {
+    messages.push({ role: 'tool', tool_name: call.name, content: call.name === 'propose' ? TOO_EARLY : runTool(call) });
+  }
+  if (asked.length === 0) messages.push({ role: 'user', content: 'Сдай решение: вызови propose.' });
 }
 
 /** Проверяет одно объявление и возвращает решение. night — номер смены. */
@@ -39,7 +48,7 @@ export async function reviewListing(night: number, listing: NewListing): Promise
   const progress: Progress = { messages: firstMessages(listing), steps: 0, tokens: 0 };
   while (true) {
     const reply = await chat({ messages: progress.messages, tools: AGENT_TOOLS, signal: AbortSignal.timeout(settings.timeoutMs) });
-    const verdict = verdictIn(reply);
+    const verdict = verdictIn(progress, reply);
     if (verdict) return verdict;
     runCalls(progress, reply);
   }

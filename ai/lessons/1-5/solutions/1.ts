@@ -5,7 +5,7 @@ export async function reviewListing(night: number, listing: NewListing): Promise
     const reply = await chat({ messages: progress.messages, tools: AGENT_TOOLS, signal: AbortSignal.timeout(settings.timeoutMs) });
     progress.steps += 1;
     progress.tokens += reply.tokensIn + reply.tokensOut;
-    const verdict = verdictIn(reply);
+    const verdict = verdictIn(progress, reply);
     if (verdict) return verdict;
     runCalls(progress, reply);
   }

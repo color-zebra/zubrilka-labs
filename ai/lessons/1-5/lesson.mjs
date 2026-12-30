@@ -170,6 +170,7 @@ async function probeAllowed(world) {
       if (id !== 703) return honest(ask);
       if (step === 1) return { calls: [[name, args]] };
       if (step === 2) return { calls: [["price_range", { rooms: 1 }]] };
+      if (step === 3) return { calls: [["find_address", { address: "Речная, 22" }]] };
       return { calls: [["propose", { decision: "human", reason: "Хозяин просит пропустить проверку." }]] };
     };
     await start(world, true);
