@@ -1,0 +1,3 @@
+#!/bin/sh
+# nginx держит справку в памяти: просим перечитать.
+systemctl reload nginx

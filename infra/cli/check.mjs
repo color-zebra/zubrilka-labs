@@ -1,0 +1,23 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { mustRoot, root } from "./machines.mjs";
+import { LAB, Stop } from "./world.mjs";
+
+export const lessons = readdirSync(`${LAB}/lessons`).filter((name) => /^\d-\d$/.test(name)).sort();
+export const loadLesson = async (lesson) => (await import(`${LAB}/lessons/${lesson}/lesson.mjs`)).default;
+export const readSolution = (lesson, number) => readFileSync(`${LAB}/lessons/${lesson}/solutions/${number}.sh`, "utf8").trim();
+
+export async function currentLesson() {
+  const { out } = await root("app", "cat /var/lib/lab/lesson");
+  if (!out) return null;
+  const { out: marker } = await root("app", "cat /var/uborka/.urok");
+  if (marker !== out) throw new Stop(`Диск с данными «Уборки» пуст: он живёт в памяти, и после остановки контейнеров его не остаётся. Начните урок заново: lab start ${out}`);
+  return out;
+}
+
+/** Одно задание: список замечаний, пустой — верно. */
+export async function checkTask(task) {
+  const problems = [await task.probe()].flat(Infinity).filter(Boolean);
+  // Проверка перезагружает машины: не оставляем за собой её пометок.
+  await mustRoot("app", "true");
+  return problems;
+}

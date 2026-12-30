@@ -1,0 +1,66 @@
+#!/bin/bash
+# Заказывает и продлевает справки сайта у удостоверяющего центра лаборатории. В жизни это certbot: папки и порядок работы те же.
+set -e
+home=/etc/gavan-cert
+usage() {
+  cat <<'TEXT'
+gavan-cert issue uborka.gavan.example [ещё имя …]   заказать справку на эти имена: одну на все
+gavan-cert renew                                    продлить справки, которым осталось меньше 30 дней
+gavan-cert list                                     какие справки есть, на какие имена и до какого числа
+
+Готовое лежит в /etc/gavan-cert/live/<первое имя>/:
+  cert.pem       справка сайта
+  chain.pem      справка промежуточного центра
+  fullchain.pem  обе подряд
+  privkey.pem    закрытый ключ
+После каждого продления renew запускает все исполняемые файлы из /etc/gavan-cert/hooks.
+TEXT
+}
+issue() {
+  local first=$1 name names='' work
+  for name in "$@"; do
+    [[ $name =~ ^[a-z0-9.-]+\.gavan\.example$ ]] || { echo "Отказ: имя $name не ваше, центр выдаёт справки только на имена в gavan.example" >&2; return 1; }
+    names+="${names:+,}DNS:$name"
+  done
+  work=$(mktemp -d)
+  openssl ecparam -name prime256v1 -genkey -noout -out "$work/privkey.pem"
+  openssl req -new -key "$work/privkey.pem" -subj "/CN=$first" -out "$work/csr"
+  printf 'basicConstraints=CA:FALSE\nkeyUsage=digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=%s\nauthorityKeyIdentifier=keyid\n' "$names" >"$work/ext"
+  openssl x509 -req -in "$work/csr" -CA /keys/ca/inter.crt -CAkey /keys/ca/inter.key -days "${GAVAN_CERT_DAYS:-90}" -extfile "$work/ext" -out "$work/cert.pem" 2>/dev/null
+  mkdir -p "$home/live/$first" "$home/renewal"
+  install -m 600 "$work/privkey.pem" "$home/live/$first/privkey.pem"
+  install -m 644 "$work/cert.pem" "$home/live/$first/cert.pem"
+  install -m 644 /keys/ca/inter.crt "$home/live/$first/chain.pem"
+  cat "$work/cert.pem" /keys/ca/inter.crt >"$home/live/$first/fullchain.pem"
+  echo "$*" >"$home/renewal/$first.conf"
+  find "$work" -delete
+  echo "Справка на $* готова: $home/live/$first/"
+}
+[ "$(id -u)" = 0 ] || { echo 'Нужны права root: sudo gavan-cert …' >&2; exit 1; }
+case ${1:-} in
+  issue) shift; [ $# -gt 0 ] || { usage; exit 1; }; issue "$@" ;;
+  renew)
+    renewed=0
+    for conf in "$home"/renewal/*.conf; do
+      [ -f "$conf" ] || continue
+      first=$(basename "$conf" .conf)
+      if openssl x509 -in "$home/live/$first/cert.pem" -noout -checkend $((30 * 86400)) >/dev/null; then
+        echo "$first: продлевать рано"
+      else
+        issue $(cat "$conf") && renewed=1
+      fi
+    done
+    [ $renewed = 1 ] || exit 0
+    for hook in "$home"/hooks/*; do
+      [ -x "$hook" ] || continue
+      echo "Запускаю $hook"
+      "$hook" || echo "$hook кончился ошибкой" >&2
+    done ;;
+  list)
+    for cert in "$home"/live/*/cert.pem; do
+      [ -f "$cert" ] || continue
+      echo "$(basename "$(dirname "$cert")")"
+      openssl x509 -in "$cert" -noout -enddate -ext subjectAltName | sed -n 's/^notAfter=/  до: /p; s/^ *DNS:/  имена: DNS:/p'
+    done ;;
+  *) usage ;;
+esac

@@ -1,0 +1,12 @@
+[Unit]
+Description=Коды от дверей
+After=network.target
+
+[Service]
+User=kody
+WorkingDirectory=/srv/kody
+ExecStart=/usr/local/bin/node kody.mjs
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

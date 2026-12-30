@@ -1,0 +1,12 @@
+[Unit]
+Description=Вход для команды lab
+After=network.target
+
+[Service]
+ExecStart=/usr/sbin/sshd -D -e -f /usr/lib/lab-image/control.conf
+RuntimeDirectory=sshd
+RuntimeDirectoryPreserve=yes
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

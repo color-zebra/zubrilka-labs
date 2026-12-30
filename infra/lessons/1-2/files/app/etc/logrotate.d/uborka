@@ -1,0 +1,6 @@
+/var/uborka/log/uborka.log {
+  daily
+  rotate 3
+  missingok
+  create 640 uborka uborka
+}

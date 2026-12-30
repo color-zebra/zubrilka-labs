@@ -1,0 +1,75 @@
+name: zubrilka-infra
+
+# Пять машин из одного образа. На четырёх работает настоящий systemd, пятая, laptop, — ваш рабочий ноутбук.
+x-machine: &machine
+  build: ./image
+  image: ${COMPOSE_PROJECT_NAME:-zubrilka-infra}-machine
+  restart: unless-stopped
+  # systemd раскладывает службы по группам, и ему нужно право писать в свою группу контейнера. Ключ есть в Docker с версии 28.0.
+  security_opt: ["writable-cgroups=true"]
+  cgroup: private
+  # Без этого права lsof и ss не покажут, какая программа держит файл или порт. Действует только внутри контейнера.
+  cap_add: [SYS_PTRACE]
+  tmpfs: [/run, /run/lock, /tmp]
+  dns: "${LAB_NET:-10.77.0}.5"
+  volumes: &volumes
+    - .:/usr/lib/lab:ro
+    - keys:/keys:ro
+
+services:
+  laptop:
+    build: ./image
+    image: ${COMPOSE_PROJECT_NAME:-zubrilka-infra}-machine
+    hostname: laptop
+    user: duty
+    working_dir: /home/duty
+    init: true
+    command: ["bash", "/usr/lib/lab/machine/laptop.sh"]
+    stop_signal: SIGTERM
+    restart: unless-stopped
+    environment:
+      LAB_NET: ${LAB_NET:-10.77.0}
+      LAB_FAST: ${LAB_FAST:-}
+    dns: 127.0.0.1
+    volumes:
+      - .:/usr/lib/lab:ro
+      - keys:/keys
+      # Держим том с «Уборкой» и отсюда: пока он кому-то нужен, он не пустеет, даже если машина app перезагружается.
+      - uborka:/var/uborka-app:ro
+    networks: { gavan: { ipv4_address: "${LAB_NET:-10.77.0}.5" } }
+
+  # Сервер имён: хозяин зоны gavan.example.
+  names:
+    <<: *machine
+    hostname: names
+    networks: { gavan: { ipv4_address: "${LAB_NET:-10.77.0}.53" } }
+
+  # Вход для всех: nginx.
+  door:
+    <<: *machine
+    hostname: door
+    ports: ["127.0.0.1:${LAB_PORT:-54700}:80"]
+    networks: { gavan: { ipv4_address: "${LAB_NET:-10.77.0}.10" } }
+
+  # Старая машина с «Уборкой».
+  app:
+    <<: *machine
+    hostname: app
+    volumes: [".:/usr/lib/lab:ro", "keys:/keys:ro", "uborka:/var/uborka"]
+    networks: { gavan: { ipv4_address: "${LAB_NET:-10.77.0}.20" } }
+
+  # Новая машина, для переезда.
+  new:
+    <<: *machine
+    hostname: new
+    networks: { gavan: { ipv4_address: "${LAB_NET:-10.77.0}.30" } }
+
+volumes:
+  keys:
+  # Диск «Уборки» — 64 МБ в памяти: заполнить его можно, а настоящий диск вашего компьютера не пострадает.
+  uborka:
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=64m,mode=0755" }
+
+networks:
+  gavan:
+    ipam: { config: [{ subnet: "${LAB_NET:-10.77.0}.0/24" }] }

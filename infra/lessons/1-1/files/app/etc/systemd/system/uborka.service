@@ -1,0 +1,14 @@
+[Unit]
+Description=Уборка
+After=network.target
+
+[Service]
+User=uborka
+WorkingDirectory=/opt/uborka
+Environment=HOST=127.0.0.1 PORT=4200 FLOORS=3
+ExecStart=/usr/local/bin/node server.mjs
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

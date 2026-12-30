@@ -1,0 +1,6 @@
+[Unit]
+Description=Продление справок сайта
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/gavan-cert renew
