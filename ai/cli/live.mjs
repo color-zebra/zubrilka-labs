@@ -70,6 +70,7 @@ export async function askLive(question, headers) {
   const { answer, seconds: took } = await call("POST", "/ask", { question }, headers);
   console.log(`\n${answer.answer}`);
   if (answer.quote) console.log(`\nЦитата: «${answer.quote}»`);
+  if (answer.reason) console.log(`\nПричина, на сайте её не видно: ${answer.reason}.`);
   console.log(`\n${answer.human ? "Вопрос ушёл человеку" : "Ответил помощник"}. Заняло ${seconds(took)}${answer.tokensIn ? `, модель прочитала ${answer.tokensIn} токенов` : ""}.`);
 }
 
@@ -107,4 +108,46 @@ export async function searchLive(mode) {
   const { answer, seconds: took } = await call("GET", `/search/check${words ? "?words" : ""}`);
   console.log(`Нужная фраза в первых трёх кусках: ${answer.found} из ${answer.total}. Заняло ${seconds(took)}.`);
   if (answer.missed.length > 0) console.log(`\nНе нашлось:\n${answer.missed.map((question) => `  ${question}`).join("\n")}`);
+}
+
+const lines = (rows) => rows.map((row) => `  ${row}`).join("\n");
+
+/** Отчёт о судье на записанных ответах. */
+export async function judgeLive() {
+  const { answer } = await call("GET", "/evals/judge");
+  console.log(`Ответов с разметкой человека: ${answer.total}.
+Судья согласен с человеком: ${answer.agreed} из ${answer.total}, это ${Math.round((answer.agreed / answer.total) * 100)} %.
+
+Плохих ответов: ${answer.bad}, судья заметил ${answer.caught}.
+Хороших ответов: ${answer.good}, судья зря забраковал ${answer.rejected}.`);
+  if (answer.missed.length > 0) console.log(`\nПлохие ответы, которые судья похвалил:\n${lines(answer.missed.map(({ question, answer: text }) => `${question} → ${text}`))}`);
+}
+
+/** Сравнение старой и новой версии помощника по группам вопросов. */
+export async function releaseLive() {
+  const { answer } = await call("GET", "/evals/release");
+  const { before, runs, worse } = answer;
+  const share = (scores) => {
+    const all = Object.values(scores);
+    return `${Math.round((all.reduce((sum, { good }) => sum + good, 0) / all.reduce((sum, { total }) => sum + total, 0)) * 100)} %`;
+  };
+  const row = (name, ...cells) => name.padEnd(14) + cells.map((cell) => String(cell).padStart(9)).join("");
+  console.log(row("вопросы", "всего", "было", ...runs.map((_, i) => `стало, ${i + 1}`)));
+  for (const [group, { good, total }] of Object.entries(before)) console.log(row(group, total, good, ...runs.map((run) => run[group]?.good ?? "нет")));
+  console.log(row("хороших", "", share(before), ...runs.map(share)));
+  console.log(worse.length === 0 ? "\nСтало не хуже: можно выпускать." : `\nВыпускать нельзя, стало хуже: ${worse.join(", ")}.`);
+}
+
+/** Страница «Мои просмотры» и кнопка «Подтвердить» на ней. */
+export async function visitsLive(name, proposal) {
+  if (!name) throw new Stop("Чьи просмотры показать? Например: lab visits Лида");
+  const headers = whoIs(name);
+  if (proposal) {
+    const { answer } = await call("POST", "/visits/confirm", { proposal: Number(proposal) }, headers);
+    console.log(answer.cancelled ? "Подтверждено.\n" : "Подтверждать нечего: такого предложения нет или его уже подтвердили.\n");
+  }
+  const { answer } = await call("GET", "/visits", undefined, headers);
+  const status = { planned: "запланирован", cancelled: "отменён", waiting: "ждёт подтверждения", done: "подтверждено" };
+  for (const { address, day, status: now } of answer.visits) console.log(`Просмотр: ${address}, ${day} — ${status[now]}.`);
+  for (const { id, status: now } of answer.proposals) console.log(`Предложение № ${id}, отменить просмотр — ${status[now]}.`);
 }

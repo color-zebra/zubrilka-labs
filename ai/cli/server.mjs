@@ -40,7 +40,7 @@ export async function makeWorld(files, env = {}) {
   const fake = await startFake();
   const port = nextPort++;
   const world = {
-    dir, fake, output: "", child: null,
+    dir, fake, url: `http://127.0.0.1:${port}`, output: "", child: null,
     /** Модуль ученика: функции, которые проще вызвать напрямую, чем через сервер. */
     module: (name) => import(`${dir}/src/${name}`).catch((error) => {
       throw new Stop(`Код не запускается: ${explain(error.stack ?? String(error), dir)}`);

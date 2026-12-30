@@ -18,6 +18,10 @@ const HELP = `Команды лаборатории (перед каждой —
   parse 1          разобрать объявление: 1, 2, 3 или свой текст в кавычках
   find "вопрос"    показать, какие куски нашёл поиск (с урока 1-2)
   search           проверить поиск на 36 вопросах; search слова — вместе с поиском по словам (с урока 1-2)
+  judge            хорош ли судья: сверка с разметкой человека (с урока 1-3)
+  release          можно ли выпускать новую версию помощника (с урока 1-3)
+  assistant "просьба"  чужой ассистент с вашими инструментами; assistant "просьба" Лида (с урока 1-4)
+  visits Лида      просмотры и предложения жильца; visits Лида 1 — подтвердить первое (с урока 1-4)
 
 Уроки: ${lessons.join(", ")}`;
 
@@ -74,6 +78,10 @@ try {
   else if (command === "parse") await (await live()).parseLive(first);
   else if (command === "find") await (await live()).findLive(first, (await live()).whoIs(second));
   else if (command === "search") await (await live()).searchLive(first);
+  else if (command === "judge") await (await live()).judgeLive();
+  else if (command === "release") await (await live()).releaseLive();
+  else if (command === "assistant") await (await import("./assistant.mjs")).assistant(first, (await live()).whoIs(second));
+  else if (command === "visits") await (await live()).visitsLive(first, second);
   else if (command === "real") ok = await (await import("./real.mjs")).real();
   else if (command === "selftest") ok = await (await import("./selftest.mjs")).selftest(first && getLesson(first), second && Number(second), Number(third ?? 1));
   else {
