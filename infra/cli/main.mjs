@@ -1,6 +1,7 @@
 // Команда лаборатории: lab <команда> [урок] [задание], на ноутбуке дежурного.
 import { checkTask, currentLesson, lessons, loadLesson, readSolution } from "./check.mjs";
 import { doctor, night, reset } from "./machines.mjs";
+import { describePhones } from "./phones.mjs";
 import { Stop } from "./world.mjs";
 
 const HELP = `Команды лаборатории:
@@ -9,6 +10,7 @@ const HELP = `Команды лаборатории:
   lab check 1-2        проверить все задания урока, lab check 1-2 3 — только третье
   lab solution 1-2 3   показать решение третьего задания
   lab night            промотать ночь: на всех машинах выполнится всё, что стоит в расписании
+  lab phones           урок 1-3: куда ходят телефоны горничных и что у них не получилось
 
 На машины заходят так: ssh app, ssh door, ssh names, ssh new. Обратно — exit.
 
@@ -71,7 +73,8 @@ try {
     await doctor();
     for (const { role, said } of await night()) console.log(`${role}:\n${said.replace(/^/gm, "  ")}`);
     console.log("Наступило утро.");
-  } else if (command === "selftest") {
+  } else if (command === "phones") console.log(describePhones());
+  else if (command === "selftest") {
     await doctor();
     ok = await (await import("./selftest.mjs")).selftest(first && getLesson(first), second && Number(second), Number(third ?? 1));
   } else {

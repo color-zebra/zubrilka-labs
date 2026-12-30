@@ -1,7 +1,8 @@
 // Всё, что лаборатория делает с машинами: выполнить команду, перезагрузить, вернуть к началу урока, промотать ночь.
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { LAB, ROLES, Stop, sleep, until } from "./world.mjs";
+import { startPhones, stopPhones } from "./phones.mjs";
+import { FAST, LAB, ROLES, Stop, sleep, until } from "./world.mjs";
 
 function run(program, args) {
   return new Promise((resolve) => {
@@ -67,8 +68,9 @@ async function softReboot(role) {
 }
 
 export async function reset(lesson, roles = ROLES) {
+  stopPhones();
   await everywhere(async (role) => {
-    await mustRoot(role, `bash ${LAB}/machine/reset.sh ${lesson}`);
+    await mustRoot(role, `${FAST ? "LAB_FAST=1 " : ""}bash ${LAB}/machine/reset.sh ${lesson}`);
     await softReboot(role);
   }, roles);
   // Память посредника имён: у нового урока могут быть другие записи.
@@ -78,6 +80,7 @@ export async function reset(lesson, roles = ROLES) {
     const script = `${LAB}/lessons/${lesson}/after/${role}.sh`;
     if (existsSync(script)) await mustRoot(role, `bash ${script}`);
   }, roles);
+  if (lesson === "1-3") await startPhones("rechnaya.gavan.example");
 }
 
 /** Проверка, которая что-то ломает, работает на снимке машины и потом возвращает всё, как было. */

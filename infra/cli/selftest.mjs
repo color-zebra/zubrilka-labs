@@ -2,8 +2,9 @@
 // Для каждого задания: начало урока не проходит, эталон проходит, и второй раз подряд тоже; другие верные решения проходят, неверные — нет;
 // эталон после неверного решения проходит без сброса урока. Решения — это команды, которые набирает ученик; секции «# на app» говорят, на какой машине.
 // lab selftest 1-3 — один урок, 1-3 2 — одно задание, 1-3 2 10 — эталон десять раз подряд.
-import { checkTask, currentLesson, lessons, loadLesson, readSolution } from "./check.mjs";
+import { checkTask, currentLesson, lessons, loadLesson, ownNet, readSolution } from "./check.mjs";
 import { reset, student } from "./machines.mjs";
+import { FAST } from "./world.mjs";
 
 /** «# на app» — где выполнять следующие команды. */
 export function sections(text) {
@@ -17,7 +18,9 @@ export function sections(text) {
   return parts.map(({ where, lines }) => ({ where, script: lines.join("\n").trim() }));
 }
 
-async function play(text, strict) {
+async function play(answer, strict) {
+  // Урок 1-3 ждёт, пока выйдет срок записи об имени: в быстром режиме он короче.
+  const text = FAST ? ownNet(answer).replaceAll("sleep 120", "sleep 16") : ownNet(answer);
   for (const { where, script } of sections(text)) {
     const { code, out, err } = await student(where, strict ? `set -e\n${script}` : script);
     if (strict && code !== 0) throw new Error(`Команды на ${where} кончились кодом ${code}:\n${script}\n${err || out}`);

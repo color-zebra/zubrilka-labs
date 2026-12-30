@@ -1,0 +1,15 @@
+[Unit]
+Description=Экран в холле на Речной: какие апартаменты готовы
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+User=stat
+Environment=NAME=rechnaya.gavan.example
+RuntimeDirectory=ekran
+ExecStart=/usr/local/bin/node /srv/ekran/ekran.mjs
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

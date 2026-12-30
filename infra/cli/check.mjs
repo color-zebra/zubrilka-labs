@@ -1,10 +1,12 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { mustRoot, root } from "./machines.mjs";
-import { LAB, Stop } from "./world.mjs";
+import { LAB, NET, Stop } from "./world.mjs";
 
 export const lessons = readdirSync(`${LAB}/lessons`).filter((name) => /^\d-\d$/.test(name)).sort();
 export const loadLesson = async (lesson) => (await import(`${LAB}/lessons/${lesson}/lesson.mjs`)).default;
-export const readSolution = (lesson, number) => readFileSync(`${LAB}/lessons/${lesson}/solutions/${number}.sh`, "utf8").trim();
+/** В решениях — адреса обычной сети 10.77.0.*. Если лаборатория поднята в другой, подставляем её. */
+export const ownNet = (text) => text.replaceAll("10.77.0.", `${NET}.`);
+export const readSolution = (lesson, number) => ownNet(readFileSync(`${LAB}/lessons/${lesson}/solutions/${number}.sh`, "utf8").trim());
 
 export async function currentLesson() {
   const { out } = await root("app", "cat /var/lib/lab/lesson");
