@@ -1,5 +1,5 @@
 import type { JobsOptions, WorkerOptions } from 'bullmq';
-import { BANK_GAP, LOCK_LIMIT, STALLED_EVERY } from '../times.ts';
+import { BANK_GAP, FIRST_PAUSE, LOCK_LIMIT, MAX_TRIES, STALLED_EVERY } from '../times.ts';
 
 /** Что делать с заданием, когда оно сделано и когда не вышло. */
 export const JOB: JobsOptions = { removeOnComplete: true };

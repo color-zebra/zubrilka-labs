@@ -11,10 +11,6 @@ private async fail(job: Job, error: unknown) {
   });
 }
 
-import { Hopeless, TooOften } from '../bank/index.ts';
-
-import { IDLE, MAX_TRIES, TAKE_SECONDS } from '../times.ts';
-
 // jobs/jobs.table.ts
 /** На разбор: исполнитель его больше не возьмёт, дальше решает человек. */
 async putAside({ id, takeNo }: Job, error: string) {
@@ -27,8 +23,6 @@ async putAside({ id, takeNo }: Job, error: string) {
 }
 
 // bank/bank.ts
-import { Hopeless, TooOften } from './errors.ts';
-
 /** Вернуть гостю деньги. key — ключ повтора: по нему банк узнаёт просьбу, которую уже выполнил. */
 async refund(refund: BankRefund, key: string) {
   const turn = await transaction((tx) => new LimitsTable(tx).turn('bank', BANK_GAP));

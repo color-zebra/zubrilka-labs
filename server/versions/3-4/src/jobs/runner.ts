@@ -1,10 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { Hopeless, TooOften } from '../bank/index.ts';
 import { transaction } from '../db/index.ts';
 import { Mail } from '../mail/index.ts';
 import { ReturnDeposit } from '../refunds/index.ts';
-import { IDLE, TAKE_SECONDS } from '../times.ts';
+import { IDLE, MAX_TRIES, TAKE_SECONDS } from '../times.ts';
 import { type Job, JobsTable } from './jobs.table.ts';
+import { pauseAfter } from './retry.ts';
 
 /** Круг исполнителя: взять задание, сделать, отметить. И так, пока не попросят остановиться. */
 @Injectable()

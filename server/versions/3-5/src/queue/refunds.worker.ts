@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { type Job, Worker } from 'bullmq';
+import { type Job, UnrecoverableError, Worker } from 'bullmq';
+import { Hopeless, TooOften } from '../bank/index.ts';
 import { ReturnDeposit } from '../refunds/index.ts';
 import { connection } from './connection.ts';
 import { type RefundData, RefundsQueue } from './refunds.queue.ts';

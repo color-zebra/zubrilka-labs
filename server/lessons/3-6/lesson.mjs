@@ -228,16 +228,17 @@ export default {
         if (spare) return [`  Сервис замков выдал код и не ответил. Его попросили ещё раз.\n${spare}`];
         if (open !== "done") return ["  Сервис замков выдал код и не ответил, хотя через секунду уже работал. А гостя не поселили: молчание приняли за отказ."];
 
-        // То же, но код был последний: на второй вопрос сервис честно скажет «кодов нет».
-        await setLocks({ left: 1, plan: ["поздно"] });
+        // То же, но код был последний: на вторую просьбу сервис честно скажет «кодов нет», даже если прежний погасить.
+        await setLocks({ left: 1, plan: ["поздно", "пусто"] });
         const last = await begin(11);
         const end = await over(last);
         const free = await stayProblem([last]);
         if (free) return [`  Сервис замков выдал последний код и не ответил. На повторную просьбу он сказал «свободных кодов нет», и это правда: последний ушёл нам же.\n${free}`];
+        if (end !== "done" && (await lockBook()).calls.some(({ what }) => what === "DELETE")) return ["  Код для гостя был готов, потерялся только ответ. Ведущий погасил этот код и попросил новый, а новых не оказалось. Гостю отказали, хотя минуту назад всё было сделано. Сначала спросите, какой код действует, и берите его."];
         if (end !== "done") return ["  Сервис замков выдал нам последний код и не ответил. Мы решили, что кодов нет, и отказали гостю, хотя код для него готов."];
 
         // Ответ пришёл, а записать код не успели: ведущего убили. Новый о прежней просьбе ничего не знает.
-        await setLocks({ left: 100 });
+        await setLocks({ left: 100, plan: [] });
         await slowDown("UPDATE ON stays FOR EACH ROW WHEN (NEW.state = 'done')");
         const cut = await begin(15);
         await until(async () => (await liveCodes(cut)).length > 0, 5000, 20);
@@ -257,12 +258,14 @@ export default {
         return [await stayProblem([quiet])];
       },
       right: [
-        // Погасить то, что могло остаться, и попросить новый.
-        swap(["  const [known] = await this.locks.find(ref);\n  return known ?? this.locks.issue(ref);", "  await this.locks.revoke(ref);\n  return this.locks.issue(ref);"]),
+        // Взять любой из действующих, хоть последний.
+        swap(["  const [known] = await this.locks.find(ref);\n  return known ?? this.locks.issue(ref);", "  const codes = await this.locks.find(ref);\n  if (codes.length === 0) return this.locks.issue(ref);\n  return codes.at(-1)!;"]),
       ],
       wrong: [
         // Спрашивают только после отказа: два кода.
         swap(["  const [known] = await this.locks.find(ref);\n  return known ?? this.locks.issue(ref);", "  try {\n    return await this.locks.issue(ref);\n  } catch (error) {\n    const [known] = await this.locks.find(ref);\n    if (known) return known;\n    throw error;\n  }"]),
+        // Погасить то, что могло остаться, и попросить новый: рабочий код пропал, а нового могут не дать.
+        swap(["  const [known] = await this.locks.find(ref);\n  return known ?? this.locks.issue(ref);", "  await this.locks.revoke(ref);\n  return this.locks.issue(ref);"]),
         // Спросили, а ответ не использовали.
         swap(["  const [known] = await this.locks.find(ref);\n  return known ?? this.locks.issue(ref);", "  await this.locks.find(ref);\n  return this.locks.issue(ref);"]),
         // Имя у каждой просьбы своё: старый код не найти.

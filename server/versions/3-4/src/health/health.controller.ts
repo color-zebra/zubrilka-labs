@@ -1,5 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
-import { ping } from '../db/index.ts';
+import { ping, transaction } from '../db/index.ts';
+import { JobsTable } from '../jobs/index.ts';
 
 @Controller('health')
 export class HealthController {
@@ -12,6 +13,6 @@ export class HealthController {
   /** Здоровы ли фоновые дела: oldest — сколько секунд ждёт самое старое задание, review — сколько лежит на разборе. */
   @Get('jobs')
   async jobs() {
-    return { oldest: 0, review: 0 };
+    return transaction((tx) => new JobsTable(tx).health());
   }
 }

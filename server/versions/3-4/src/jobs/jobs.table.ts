@@ -75,4 +75,14 @@ export class JobsTable {
       [id, takeNo, TAKE_SECONDS],
     );
   }
+
+  /** С разбора — обратно в работу. false — такого задания на разборе нет. */
+  async retry(id: number): Promise<boolean> {
+    return false;
+  }
+
+  /** Два числа для дежурного: oldest — сколько секунд ждёт самое старое задание, review — сколько лежит на разборе. */
+  async health(): Promise<{ oldest: number; review: number }> {
+    return { oldest: 0, review: 0 };
+  }
 }

@@ -1,5 +1,3 @@
-import { FIRST_PAUSE, MAX_PAUSE } from '../times.ts';
-
 /** Сколько ждать после неудачи, мс. tries — сколько раз уже не вышло, считая эту: 1, 2, 3… */
 export function pauseAfter(tries: number): number {
   const full = Math.min(FIRST_PAUSE * 2 ** (tries - 1), MAX_PAUSE);
@@ -38,8 +36,6 @@ async countTry({ id, takeNo }: Job, error: string, pause: number) {
 }
 
 // jobs/runner.ts
-import { pauseAfter } from './retry.ts';
-
 async step(): Promise<boolean> {
   const job = await transaction((tx) => new JobsTable(tx).next());
   if (!job) return false;

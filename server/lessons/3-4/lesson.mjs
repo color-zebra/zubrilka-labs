@@ -103,6 +103,7 @@ export default {
 
         // Тем же счётом в банке пользуется ещё одна программа, и предел выбрала она.
         await setBank({ limit: 0, plan: ["часто"] });
+        await watchPauses();
         for (const id of range(200, 6)) refunds.push(await putRefund(id));
         const stop = await until(async () => (await ledger()).calls.some(({ status, payment }) => status === 429 && payment > "pay-1199"), 5000, 20);
         if (!stop) return ["  Появились новые возвраты, а в банк за пять секунд никто не позвонил."];
@@ -118,6 +119,10 @@ export default {
         if (asleep) return ["  Банк попросил подождать секунду, и исполнитель ждёт её внутри открытой транзакции. Очередь к банку всё это время заперта, а соединение с базой занято. Сначала закончите транзакцию, потом ждите."];
         const pushy = (await ledger()).calls.filter(({ at }) => at > hit.ended + 300 && at < hit.ended + 850);
         if (pushy.length) return [`  Банк ответил 429 и попросил подождать секунду. За эту секунду исполнители позвонили ему ещё ${pushy.length} раза, с другими возвратами. Просьба касалась не задания, а всех наших звонков.`];
+        // К банку никто не ходит: очередь сдвинута. Но задание, которое отпустили без паузы, тут же берут снова и держат в руках всю секунду.
+        const { jobId } = refunds.find(({ payment }) => payment === hit.payment);
+        const [again] = await query("SELECT at FROM lab_takes WHERE job = $1 AND at > $2 ORDER BY at LIMIT 1", [jobId, hit.at / 1000]);
+        if (again && again.at < hit.ended / 1000 + 0.9) return [`  Банк ответил 429 и попросил подождать секунду, а задание взяли снова уже через ${seconds(Math.max(0, again.at - hit.ended / 1000))} с. В банк исполнитель не звонит, очередь туда стоит. Он просто держит задание в руках и ждёт, а письма в это время не уходят. Отпускайте задание с той паузой, которую назвал банк.`];
         const end = await allDone(6000);
         const unlucky = (await jobs()).find(({ tries }) => tries > 0);
         if (unlucky) return [`  Банк ответил «слишком часто», а у задания прибавилась неудача: tries — ${unlucky.tries}. Дело не сорвалось, мы просто поторопились.`];
@@ -147,6 +152,8 @@ export default {
       wrong: [
         // 429 — обычная неудача.
         swap(["throw new TooOften(wait);", "throw new Error('Слишком часто');"]),
+        // Отпустили без паузы: задание тут же берут снова и стоят с ним в очереди к банку.
+        swap(["jobs.postpone(job, error.wait)", "jobs.postpone(job, 0)"]),
         // У каждого исполнителя свой счёт, в памяти.
         (solution) => solution.replace("  const turn = await transaction((tx) => new LimitsTable(tx).turn('bank', BANK_GAP));\n  await sleep(turn);", "  await sleep(BANK_GAP);").replace("/** Вернуть гостю", "/** Вернуть гостю"),
         // Без талонов: звоним, пока не откажут.

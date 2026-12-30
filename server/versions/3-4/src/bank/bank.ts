@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { BANK_LIMIT } from '../times.ts';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { transaction } from '../db/index.ts';
+import { BANK_GAP, BANK_LIMIT } from '../times.ts';
+import { Hopeless, TooOften } from './errors.ts';
+import { LimitsTable } from './limits.table.ts';
 
 export interface BankRefund {
   /** Номер платежа, которым гость внёс залог. */

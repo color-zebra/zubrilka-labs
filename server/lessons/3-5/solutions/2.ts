@@ -1,5 +1,3 @@
-import { BANK_GAP, FIRST_PAUSE, LOCK_LIMIT, MAX_TRIES, STALLED_EVERY } from '../times.ts';
-
 /** Что делать с заданием, когда оно сделано и когда не вышло. */
 export const JOB: JobsOptions = {
   attempts: MAX_TRIES,
@@ -10,10 +8,6 @@ export const JOB: JobsOptions = {
 };
 
 // queue/refunds.worker.ts
-import { type Job, UnrecoverableError, Worker } from 'bullmq';
-
-import { Hopeless, TooOften } from '../bank/index.ts';
-
 /** Само дело. Ошибка значит «не вышло», а её вид говорит пакету, что делать дальше. */
 async process(job: Job<RefundData>) {
   const { refundId } = job.data;
@@ -30,8 +24,6 @@ async process(job: Job<RefundData>) {
 }
 
 // bank/bank.ts
-import { BANK_LIMIT } from '../times.ts';
-
 /** Вернуть гостю деньги. key — ключ повтора: по нему банк узнаёт просьбу, которую уже выполнил. */
 async refund(refund: BankRefund, key: string) {
   const answer = await fetch(`${process.env.NEIGHBORS_URL}/bank/refunds`, {

@@ -1,13 +1,3 @@
-import { BANK_GAP, BANK_LIMIT } from '../times.ts';
-
-import { setTimeout as sleep } from 'node:timers/promises';
-
-import { transaction } from '../db/index.ts';
-
-import { TooOften } from './errors.ts';
-
-import { LimitsTable } from './limits.table.ts';
-
 /** Вернуть гостю деньги. key — ключ повтора: по нему банк узнаёт просьбу, которую уже выполнил. */
 async refund(refund: BankRefund, key: string) {
   const turn = await transaction((tx) => new LimitsTable(tx).turn('bank', BANK_GAP));
@@ -39,8 +29,6 @@ async postpone({ id, takeNo }: Job, pause: number) {
 }
 
 // jobs/runner.ts
-import { TooOften } from '../bank/index.ts';
-
 /** Что делать с заданием, которое не вышло. */
 private async fail(job: Job, error: unknown) {
   await transaction(async (tx) => {

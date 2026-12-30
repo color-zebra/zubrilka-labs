@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { BANK_LIMIT } from '../times.ts';
 import { Hopeless, TooOften } from './errors.ts';
 
 export interface BankRefund {
