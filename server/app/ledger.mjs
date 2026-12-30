@@ -167,6 +167,8 @@ export async function serveBank(bank, what, body, request, response) {
   await pause(bank.delay);
   if (mode === "отказывает" || bank.broken.has(call.payment)) return reply(500, { error: "Банк сломался" });
   if (refusal) return reply(refusal[0], { error: refusal[1] });
+  // Код на четыре, а беда временная: так банки отвечают на повтор, пока выполняют первую просьбу.
+  if (mode === "ещё идёт") return reply(409, { error: "Эту просьбу мы ещё выполняем" });
   await bank.gate;
   // Кто не дождался, тот ушёл раньше, чем банк успел что-то сделать.
   if (response.destroyed) return;

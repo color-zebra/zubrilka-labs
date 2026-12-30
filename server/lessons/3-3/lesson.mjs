@@ -29,6 +29,8 @@ export default {
         await setBank({ plan: ["поздно", "поздно"] });
         const refunds = [await putRefund(7), await putRefund(11)];
         if (!(await until(async () => (await ledger()).entries.length >= 2, 6000, 30))) return ["  В таблице два задания, а банк за шесть секунд денег не отдал."];
+        // Пока возврат ждёт повтора, его строка меняется. Просьба от этого не становится новой.
+        await query("UPDATE refunds SET version = version + 1");
         await worker("kill", 1);
         if (!(await allDone(12_000))) return ["  Банк отдал деньги и не ответил. Прошло двенадцать секунд, а задания всё не сделаны."];
         const twice = await moneyProblem(refunds);
@@ -58,6 +60,8 @@ export default {
         swap(["`refund-${refundId}`", "crypto.randomUUID()"]),
         // Ключ — время.
         swap(["`refund-${refundId}`", "`refund-${refundId}-${Date.now()}`"]),
+        // В ключе то, что у возврата меняется.
+        swap(["`refund-${refundId}`", "`refund-${refundId}-${refund.version}`"]),
         // Ключ — номер платежа, то есть бронь.
         swap(["`refund-${refundId}`", "`refund-${payment}`"]),
         // Бронь и сумма: второй возврат на столько же потеряется.

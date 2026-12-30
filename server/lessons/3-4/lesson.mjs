@@ -2,7 +2,7 @@ import { query } from "../../cli/db.mjs";
 import { get, neighbors, post, setNeighbor } from "../../cli/http.mjs";
 import { until } from "../../cli/measure.mjs";
 import {
-  allDone, answer, calls, jobs, ledger, moneyProblem, ok, putMail, putRefund, setBank, watchPauses,
+  allDone, answer, calls, jobs, ledger, moneyProblem, ok, openTransactions, putMail, putRefund, setBank, takeAway, watchPauses,
 } from "../../cli/queues.mjs";
 import { sleep } from "../../cli/world.mjs";
 import { swap } from "../swap.mjs";
@@ -36,7 +36,11 @@ export default {
         const early = seen.find(({ next, until: allowed }) => next && next < allowed - 0.02);
         if (early) return ["  Пауза в not_before записана, а исполнитель на неё не смотрит: взял задание раньше срока."];
         if (of(4).length < 5) return [`  За пять секунд почти ни одно письмо не попробовали отправить четыре раза. Паузы слишком длинные: первая — около ${seconds(median(of(1)))} с.`];
-        if (median(of(4)) < 3 * median(of(1))) return [`  После первой неудачи пауза около ${seconds(median(of(1)))} с, после четвёртой — около ${seconds(median(of(4)))} с. Она должна расти: чем дольше сервис лежит, тем реже его беспокоят.`];
+        // Сравниваем самые длинные: у них случайная часть почти полная, и видно, от чего пауза считается.
+        const [first, fourth] = [Math.max(...of(1)), Math.max(...of(4))];
+        if (first > 0.32) return [`  После первой же неудачи пауза бывает ${seconds(first)} с. Начинать надо с FIRST_PAUSE, это 0,2 с: чаще всего беда проходит сразу.`];
+        if (fourth >= 3 * first && fourth < 5.4 * first) return [`  После первой неудачи пауза до ${seconds(first)} с, после четвёртой — до ${seconds(fourth)} с. Растёт, но слишком медленно: каждая следующая должна быть вдвое длиннее прошлой, и к четвёртой набегает в восемь раз. С такими паузами все попытки сгорят раньше, чем сервис починят.`];
+        if (fourth < 3 * first) return [`  После первой неудачи пауза около ${seconds(median(of(1)))} с, после четвёртой — около ${seconds(median(of(4)))} с. Она должна расти: чем дольше сервис лежит, тем реже его беспокоят.`];
         const longest = Math.max(...seen.map(({ pause }) => pause));
         const same = of(3);
         if (Math.max(...same) - Math.min(...same) < 0.12 * median(same)) return [`  Двадцать писем не ушли в один миг, и у всех после третьей неудачи пауза одинаковая, ${seconds(median(same))} с. Значит, и проснутся они в один миг и снова навалятся на почту все сразу. Добавьте разброс.`];
@@ -49,11 +53,11 @@ export default {
         if (letters.size !== 20) return [`  Почта ожила, все задания отмечены сделанными, а писем дошло ${letters.size} из двадцати.`];
         // И потолок: на десятой неудаче пауза не должна стать часом.
         await setNeighbor("mail", { mode: "отказывает" });
-        const [late] = await putMail([30]);
-        await query("UPDATE jobs SET tries = 4 WHERE id = $1", [late]);
-        await until(async () => (await jobRow(late)).tries > 4, 3000);
+        const late = await putMail(range(30, 8));
+        await query("UPDATE jobs SET tries = 4 WHERE id = ANY($1)", [late]);
+        await until(async () => (await jobs()).filter(({ id, tries }) => late.includes(id) && tries > 4).length === late.length, 3000);
         const top = Math.max(longest, ...(await pauses()).map(({ pause }) => pause));
-        if (top > 2.8) return [`  Пауза выросла до ${seconds(top)} с, а потолок, MAX_PAUSE, — две секунды.`];
+        if (top > 2.1) return [`  Пауза выросла до ${seconds(top)} с, а потолок, MAX_PAUSE, — две секунды.`];
         return [await moneyProblem(refunds)];
       },
       right: [
@@ -69,6 +73,12 @@ export default {
         swap(["return full / 2 + (Math.random() * full) / 2;", "return full;"]),
         // Без потолка.
         swap(["Math.min(FIRST_PAUSE * 2 ** (tries - 1), MAX_PAUSE)", "FIRST_PAUSE * 2 ** (tries - 1)"]),
+        // Растёт на шаг, а не вдвое.
+        swap(["FIRST_PAUSE * 2 ** (tries - 1)", "FIRST_PAUSE * tries"]),
+        // Случайную часть добавили сверх потолка.
+        swap(["return full / 2 + (Math.random() * full) / 2;", "return full * (1 + Math.random() / 2);"]),
+        // Сбились на шаг: первая пауза уже удвоена.
+        swap(["2 ** (tries - 1)", "2 ** tries"]),
         // Пауза записана, а при взятии на неё не смотрят.
         swap(["\n         AND not_before <= now()", ""]),
         // Исполнитель спит сам.
@@ -97,7 +107,15 @@ export default {
         const stop = await until(async () => (await ledger()).calls.some(({ status, payment }) => status === 429 && payment > "pay-1199"), 5000, 20);
         if (!stop) return ["  Появились новые возвраты, а в банк за пять секунд никто не позвонил."];
         const hit = (await ledger()).calls.findLast(({ status }) => status === 429);
-        await sleep(1000);
+        // Кто ждёт за талоном внутри транзакции, держит её открытой всю эту секунду. Короткие запросы пять раз подряд не попадутся.
+        let asleep = true;
+        await sleep(400);
+        for (let i = 0; i < 5; i += 1) {
+          asleep &&= (await openTransactions()) > 0;
+          await sleep(80);
+        }
+        await sleep(200);
+        if (asleep) return ["  Банк попросил подождать секунду, и исполнитель ждёт её внутри открытой транзакции. Очередь к банку всё это время заперта, а соединение с базой занято. Сначала закончите транзакцию, потом ждите."];
         const pushy = (await ledger()).calls.filter(({ at }) => at > hit.ended + 300 && at < hit.ended + 850);
         if (pushy.length) return [`  Банк ответил 429 и попросил подождать секунду. За эту секунду исполнители позвонили ему ещё ${pushy.length} раза, с другими возвратами. Просьба касалась не задания, а всех наших звонков.`];
         const end = await allDone(6000);
@@ -135,6 +153,8 @@ export default {
         swap(["  const turn = await transaction((tx) => new LimitsTable(tx).turn('bank', BANK_GAP));\n  await sleep(turn);\n", ""]),
         // Отодвинули одно задание, а не весь банк.
         swap(["    await transaction((tx) => new LimitsTable(tx).hold('bank', wait));\n", ""]),
+        // Ждут внутри транзакции.
+        swap(["  const turn = await transaction((tx) => new LimitsTable(tx).turn('bank', BANK_GAP));\n  await sleep(turn);", "  await transaction(async (tx) => { await sleep(await new LimitsTable(tx).turn('bank', BANK_GAP)); });"]),
         // Талон взяли, а своего времени не дождались.
         swap(["  await sleep(turn);\n", ""]),
       ],
@@ -161,6 +181,7 @@ export default {
         if (stuck.state === "done") return ["  Последняя попытка не удалась, и задание отметили сделанным. Гость без денег, а в таблице порядок."];
         const tried = (await callsOf(broken.payment)).length;
         if (tried < 4) return [`  Банк один раз сломался, и задание ушло на разбор после ${tried} звонков. Временная беда лечится повтором, человека зовут, когда попытки кончились.`];
+        if (tried > 6) return [`  Попыток должно быть MAX_TRIES, то есть шесть, а в банк звонили ${tried}. Неудачу, которая случилась только что, тоже надо посчитать.`];
         if (!stuck.last_error) return ["  Попытки кончились, задание на разборе, а причина не записана."];
         const waiting = (await jobs()).filter(({ id }) => others.some(({ jobId }) => jobId === id)).find(({ state }) => state !== "done");
         if (waiting) return ["  Два задания не выходят, и из-за них стоят остальные: здоровые возвраты не сделаны."];
@@ -170,7 +191,23 @@ export default {
         const last = await putRefund(200, 0, query, 5);
         if (!(await until(async () => (await jobRow(last.jobId)).state !== "waiting", 6000))) return ["  Банк попросил подождать секунду. Прошло шесть, а возврат не сделан."];
         if ((await jobRow(last.jobId)).state !== "done") return ["  У задания оставалась одна попытка, и банк ответил «слишком часто». Задание ушло на разбор, хотя через секунду банк принял бы его."];
-        return [await moneyProblem([...others, last])];
+
+        // Код на четыре — ещё не приговор.
+        await setBank({ plan: ["ещё идёт"] });
+        const busy = await putRefund(201);
+        await until(async () => (await jobRow(busy.jobId)).state !== "waiting", 5000);
+        const later = await jobRow(busy.jobId);
+        if (later.state === "review") return ["  Банк ответил 409: «Эту просьбу мы ещё выполняем». Через миг она была бы готова, а задание уже на разборе. Навсегда — только 422, остальные отказы бывают временными."];
+        if (later.state !== "done") return ["  Банк один раз ответил 409: «Эту просьбу мы ещё выполняем». Прошло пять секунд, а возврат не сделан."];
+
+        // Банк отказывает опоздавшему: задание взял уже другой.
+        await setBank({ closed: [closed.payment, "pay-1202"], delay: 400 });
+        const slow = await putRefund(202);
+        if (!(await until(async () => (await callsOf(slow.payment)).length === 1, 5000, 20))) return ["  Появился новый возврат, а в банк за пять секунд никто не позвонил."];
+        await takeAway(slow.jobId, () => setBank({ delay: 20 }));
+        await sleep(300);
+        if ((await jobRow(slow.jobId)).state !== "waiting") return ["  Исполнитель ждал банк слишком долго, и задание взял другой: номер взятия вырос на единицу. Тут первый дождался отказа и отправил на разбор задание, которое уже не его. Второй в это время ещё работает."];
+        return [await moneyProblem([...others, last, busy])];
       },
       right: [
         // Причину пишут своими словами, вместе со словами банка.
@@ -183,6 +220,12 @@ export default {
         swap(["return jobs.putAside(job, String(error));", "return jobs.markDone(job);"]),
         // Закрытую карту пробуют все шесть раз.
         swap(["error instanceof Hopeless || tries >= MAX_TRIES", "tries >= MAX_TRIES"]),
+        // Забыли посчитать неудачу, которая только что случилась.
+        swap(["tries >= MAX_TRIES", "job.tries >= MAX_TRIES"]),
+        // Любой отказ с кодом на четыре — навсегда.
+        swap(["answer.status === 422", "answer.status >= 400 && answer.status < 500"]),
+        // Номер взятия не проверили.
+        swap(["last_error = $3,\n            taken_until = NULL\n     WHERE id = $1 AND take_no = $2", "last_error = $3,\n            taken_until = NULL\n     WHERE id = $1 AND $2 > 0"]),
         // На разбор после первой же неудачи.
         swap(["tries >= MAX_TRIES", "tries >= 1"]),
         // Причину не записали.
@@ -203,12 +246,18 @@ export default {
         // Исполнителей нет вовсе. Самое время это заметить.
         const [done, old, fresh] = [await putRefund(7), await putRefund(8), await putRefund(11)];
         await query("UPDATE jobs SET created_at = now() - interval '2 days', state = 'done' WHERE id = $1", [done.jobId]);
-        await query("UPDATE jobs SET created_at = now() - interval '10 minutes' WHERE id = $1", [old.jobId]);
+        // Самое старое ждёт паузы после неудачи, другое взято прямо сейчас: гостю всё равно, он без денег в обоих случаях.
+        await query("UPDATE jobs SET created_at = now() - interval '10 minutes', not_before = now() + interval '1 hour' WHERE id = $1", [old.jobId]);
         const aside = [await putRefund(12), await putRefund(15)];
         await query("UPDATE jobs SET state = 'review', tries = 6, last_error = 'Банк ответил 500', created_at = now() - interval '1 day' WHERE id = ANY($1)", [aside.map(({ jobId }) => jobId)]);
         const seen = await health();
         if (seen?.review !== 2) return [`  На разборе два задания, а /health/jobs отвечает ${JSON.stringify(seen)}.`];
-        if (Math.abs(seen.oldest - 600) > 30) return [`  Исполнителей нет, самое старое из ждущих заданий лежит десять минут. А /health/jobs говорит oldest ${JSON.stringify(seen.oldest)}, должно быть около 600.${seen.oldest > 80_000 ? " Сделанные и отложенные задания никого не ждут, их возраст не важен." : ""}`];
+        if (Math.abs(seen.oldest - 600) > 30) return [`  Исполнителей нет, самое старое из ждущих заданий лежит десять минут. А /health/jobs говорит oldest ${JSON.stringify(seen.oldest)}, должно быть около 600.${seen.oldest < 60 ? " Это задание ждёт паузы после неудачи, но гость-то ждёт денег: считать надо всех waiting." : ""}${seen.oldest > 80_000 ? " Сделанные и отложенные задания никого не ждут, их возраст не важен." : ""}`];
+
+        await query("UPDATE jobs SET not_before = now(), taken_until = now() + interval '1 minute' WHERE id = $1", [old.jobId]);
+        const taken = await health();
+        if (Math.abs(taken?.oldest - 600) > 30) return [`  Самое старое задание лежит десять минут, и его только что взяли в работу. А /health/jobs говорит oldest ${JSON.stringify(taken?.oldest)}. Взятое — ещё не сделанное: вдруг исполнитель на нём и завис. Считать надо всех waiting.`];
+        await query("UPDATE jobs SET taken_until = NULL WHERE id = $1", [old.jobId]);
 
         // Деньги по первому отложенному банк когда-то уже отдал, а мы об этом не узнали.
         await neighbors("ledger", { events: "нет" });
@@ -256,6 +305,10 @@ export default {
         swap(["WHERE id = $1 AND state = 'review'", "WHERE $1 > 0 AND state = 'review'"]),
         // Возраст — по всем заданиям подряд.
         swap(["now() - min(created_at) FILTER (WHERE state = 'waiting')), 0)", "now() - min(created_at)), 0)"]),
+        // Отложенных на паузу не видят.
+        swap(["FILTER (WHERE state = 'waiting')", "FILTER (WHERE state = 'waiting' AND not_before <= now())"]),
+        // Взятых не видят.
+        swap(["FILTER (WHERE state = 'waiting')", "FILTER (WHERE state = 'waiting' AND (taken_until IS NULL OR taken_until < now()))"]),
         // Самое новое вместо самого старого.
         swap(["min(created_at)", "max(created_at)"]),
       ],
