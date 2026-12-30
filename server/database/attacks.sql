@@ -346,6 +346,7 @@ INSERT INTO staff (company_id, subject, name, email, department)
 SELECT 1, (4000 + n)::text, 'Сотрудник ' || n, 's' || n || '@otrog.example',
   (ARRAY['розница', 'ипотека', 'карты', 'касса', 'охрана', 'право', 'кадры', 'правление'])[1 + n % 8]
 FROM generate_series(1, 32) AS n;
+UPDATE staff SET name = 'Дарья Лис', email = 'd.lis@otrog.example' WHERE subject = '4008';
 CREATE TABLE staff_sessions (
   id text PRIMARY KEY,
   staff_id integer NOT NULL REFERENCES staff
@@ -368,6 +369,8 @@ SELECT s.company_id, s.id, s.department,
   (ARRAY['Казань', 'Пермь', 'Сочи', 'Калининград'])[1 + (s.id + k) % 4],
   date '2032-02-02' + k * 14 + s.id % 7, date '2032-02-04' + k * 14 + s.id % 7, 9000 + (s.id * 37 + k * 11) % 30 * 1000, 'approved'
 FROM staff s, generate_series(0, 7) AS k;
+-- Анна Котова (3318) уволилась в январе: все её поездки — в прошлом году.
+UPDATE trips SET starts = starts - 154, ends = ends - 154 WHERE staff_id = (SELECT id FROM staff WHERE subject = '3318');
 -- Готовые файлы. Кто заказал, пока никто не записывает.
 CREATE TABLE exports (
   id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

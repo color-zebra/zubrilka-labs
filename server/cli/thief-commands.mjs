@@ -1,8 +1,11 @@
 // Команды ученика в уроках 4-*: побыть вором и посмотреть, что из этого вышло.
+import { fingerprint } from "../app/sources.mjs";
 import { cleanQueue, freshServer, loadLesson } from "./check.mjs";
+import { SRC } from "./code.mjs";
 import { openDatabase } from "./db.mjs";
 import { table } from "./gauges.mjs";
-import { ask, neighbors } from "./http.mjs";
+import { ask, keeper, neighbors } from "./http.mjs";
+import { until } from "./measure.mjs";
 import { from, idOf, insider, said, sms } from "./thief.mjs";
 import { Stop } from "./world.mjs";
 
@@ -24,6 +27,13 @@ export async function thief(lesson, number) {
   }
 }
 
+/** Сохранённый код сервер подхватывает пару секунд. Дождёмся, иначе запрос попадёт ещё в прежний. */
+const freshCode = () =>
+  until(async () => {
+    const state = await keeper("GET /state");
+    return !state || (state.hash === fingerprint(SRC) && !["building", "starting"].includes(state.status));
+  }, 15_000);
+
 const HOW = "Например: lab send POST /codes phone=+79000000001";
 /** Один запрос к своему серверу. Чужих адресов команда не принимает: атакуем только себя. */
 export async function send([method, path, ...pairs]) {
@@ -38,6 +48,7 @@ export async function send([method, path, ...pairs]) {
   });
   const { from: address = "198.51.100.9", forged, as, ...fresh } = Object.fromEntries(fields);
   const body = method === "GET" ? undefined : fresh;
+  await freshCode();
   const who = as && idOf(as);
   if (as && !who) throw new Stop(`Не знаю гостя «${as}». Есть olga, igor, lidia и от guest3 до guest200.`);
   const reply = who ? await (await insider(who, address)).ask(method, path, body) : await ask(method, path, { headers: from(address, forged), body });

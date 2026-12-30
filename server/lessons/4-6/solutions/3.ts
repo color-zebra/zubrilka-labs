@@ -1,4 +1,4 @@
-import { tooMany } from '../errors.ts';
+import { Refusal, tooMany } from '../errors.ts';
 import { HOUR, INVITES_PER_HOUR } from '../limits.ts';
 
 /** Позвать друга: { email, words }. Другу приходит письмо от «Ключа». */
@@ -7,6 +7,7 @@ async invite(@Req() request: Request, @Body() body: { email: string; words: stri
   const person = await whoCame(request);
   const sent = await this.counters.hit(`invite:${person.id}`, HOUR).catch(() => Infinity);
   if (sent > INVITES_PER_HOUR) throw tooMany(HOUR);
+  if (!ONE_ADDRESS.test(body.email)) throw new Refusal(422, 'Проверьте почту друга');
   const code = await transaction((tx) => new InvitesTable(tx).insert(person.id, body.email));
   const letter = inviteLetter(person, body.words, code);
   await this.mail.send(body.email, letter.subject, letter.text, letter.html);

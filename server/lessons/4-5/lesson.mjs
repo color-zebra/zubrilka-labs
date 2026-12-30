@@ -10,7 +10,7 @@ const LINZA = "https://login.linza.example";
 const person = (iss, sub, name, email, department) => ({ iss, sub, name, email, department });
 const REGINA = person(OTROG, "2201", "Регина Ким", "r.kim@otrog.example", "розница");
 const BORIS = person(OTROG, "3107", "Борис Лапин", "b.lapin@otrog.example", "розница");
-const ANNA = person(OTROG, "3318", "Анна Котова", "a.kotova@otrog.example", "розница");
+const DARIA = person(OTROG, "4008", "Дарья Лис", "d.lis@otrog.example", "розница");
 const VERA = person(OTROG, "1002", "Вера Гай", "v.gai@otrog.example", "правление");
 const TIMUR = person(OTROG, "2202", "Тимур Асланов", "t.aslanov@otrog.example", "ипотека");
 const NINA = person(OTROG, "3240", "Нина Орлова", "n.orlova@otrog.example", "ипотека");
@@ -146,7 +146,7 @@ export default {
       async probe() {
         const boris = await works(BORIS);
         const regina = await works(REGINA);
-        const anna = await works(ANNA);
+        const daria = await works(DARIA);
         const vera = await works(VERA);
         const allowed = async (who, browser, id, why) => {
           const reply = await approve(browser, id);
@@ -166,14 +166,14 @@ export default {
           const trouble = await allowed("Борис едет в Казань дважды, в сентябре и в октябре, каждый раз за 45 000 ₽", regina, id, "Это две настоящие поездки, порог у каждой свой.");
           if (trouble) return [trouble];
         }
-        const friends = [await order(boris, "Сочи", "2032-11-01", "2032-11-02", 30000), await order(anna, "Сочи", "2032-11-03", "2032-11-04", 30000)];
+        const friends = [await order(boris, "Сочи", "2032-11-01", "2032-11-02", 30000), await order(daria, "Сочи", "2032-11-03", "2032-11-04", 30000)];
         for (const id of friends) {
-          const trouble = await allowed("Борис и Анна едут в Сочи друг за другом, каждый за 30 000 ₽", regina, id, "Это разные люди, складывать их поездки не надо.");
+          const trouble = await allowed("Борис и Дарья едут в Сочи друг за другом, каждый за 30 000 ₽", regina, id, "Это разные люди, складывать их поездки не надо.");
           if (trouble) return [trouble];
         }
-        const gap = [await order(anna, "Пермь", "2032-08-02", "2032-08-03", 40000), await order(anna, "Пермь", "2032-08-05", "2032-08-06", 40000)];
+        const gap = [await order(daria, "Пермь", "2032-08-02", "2032-08-03", 40000), await order(daria, "Пермь", "2032-08-05", "2032-08-06", 40000)];
         for (const id of gap) {
-          const trouble = await allowed("Анна вернулась 3 августа и снова едет 5-го, обе поездки по 40 000 ₽", regina, id, "Между ними целый свободный день, банк считает их отдельными.");
+          const trouble = await allowed("Дарья вернулась 3 августа и снова едет 5-го, обе поездки по 40 000 ₽", regina, id, "Между ними целый свободный день, банк считает их отдельными.");
           if (trouble) return [trouble];
         }
 
@@ -183,9 +183,9 @@ export default {
           if (trouble) return [trouble];
         }
         const chain = [];
-        for (const day of range(3)) chain.push(await order(anna, "Калининград", `2032-12-${13 + day * 2}`, `2032-12-${14 + day * 2}`, 20000));
+        for (const day of range(3)) chain.push(await order(daria, "Калининград", `2032-12-${13 + day * 2}`, `2032-12-${14 + day * 2}`, 20000));
         for (const id of chain) {
-          const trouble = await refused(`Анна заказала три поездки встык по 20 000 ₽. Регина открыла ${["первую", "вторую", "третью"][chain.indexOf(id)]}`, id, "Любые две — это 40 000 ₽, а все три — 60 000 ₽. Соседей считают по цепочке.");
+          const trouble = await refused(`Дарья заказала три поездки встык по 20 000 ₽. Регина открыла ${["первую", "вторую", "третью"][chain.indexOf(id)]}`, id, "Любые две — это 40 000 ₽, а все три — 60 000 ₽. Соседей считают по цепочке.");
           if (trouble) return [trouble];
         }
         const long = [await order(boris, "Сочи", "2032-08-16", "2032-08-27", 30000), await order(boris, "Сочи", "2032-08-17", "2032-08-18", 5000), await order(boris, "Сочи", "2032-08-28", "2032-08-30", 30000)];
@@ -265,10 +265,10 @@ function whyNot(decider: Staff, trip: Trip, total: number, limit: number): strin
         ];
       },
       async probe() {
-        const before = await truth(ANNA);
-        const anna = await works(ANNA);
-        const hers = (await anna.get("/trips")).body;
-        if (hers?.total !== before.length) return [`  Анна входит как раньше и видит поездок: ${hers?.total}, а их ${before.length}.`];
+        const before = await truth(DARIA);
+        const daria = await works(DARIA);
+        const hers = (await daria.get("/trips")).body;
+        if (hers?.total !== before.length) return [`  Дарья входит как раньше и видит поездок: ${hers?.total}, а их ${before.length}.`];
 
         const alina = await works(ALINA);
         const empty = (await alina.get("/trips")).body;
@@ -277,12 +277,12 @@ function whyNot(decider: Staff, trip: Trip, total: number, limit: number): strin
         if (me?.email !== ALINA.email || me?.name !== ALINA.name) return [`  Алина вошла впервые, а в кабинете: ${me?.name}, ${me?.email}.`];
 
         // Сменила фамилию, а с ней и почту.
-        const married = { ...ANNA, name: "Анна Седова", email: "a.sedova@otrog.example" };
+        const married = { ...DARIA, name: "Дарья Громова", email: "d.gromova@otrog.example" };
         const same = await works(married);
         const kept = (await same.get("/trips")).body;
-        if (kept?.total !== before.length) return [`  Анна вышла замуж, и банк прислал новую фамилию и новую почту, а номер прежний, ${ANNA.sub}. Она вошла и видит поездок: ${kept?.total}, а их ${before.length}. Человек тот же.`];
+        if (kept?.total !== before.length) return [`  Дарья вышла замуж, и банк прислал новую фамилию и новую почту, а номер прежний, ${DARIA.sub}. Она вошла и видит поездок: ${kept?.total}, а их ${before.length}. Человек тот же.`];
         const card = (await same.get("/company/me")).body;
-        if (card?.email !== married.email) return [`  У Анны сменилась почта, а у нас осталась ${card?.email}. Письма о поездках уйдут туда, где их никто не прочтёт.`];
+        if (card?.email !== married.email) return [`  У Дарьи сменилась почта, а у нас осталась ${card?.email}. Письма о поездках уйдут туда, где их никто не прочтёт.`];
 
         // Тот же номер, но в другой компании.
         const roza = await works(person(LINZA, "9052", "Роза Миронова", "r.mironova@linza.example", "продажи"));

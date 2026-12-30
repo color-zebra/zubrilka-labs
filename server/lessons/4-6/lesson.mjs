@@ -122,7 +122,7 @@ export default {
         const lucky = await rush(range(30, 60), 10000);
         const failed = lucky.replies.find((reply) => !passed(reply));
         if (failed) return [`  Подарки на исходе, тридцать приглашённых бронируют разом, и кому-то сервер ответил ${said(failed)}. Подарка нет — не беда, но бронь должна пройти за полную цену.`];
-        if (lucky.gifts !== 5) return [`  Денег осталось на пять подарков, а тридцать приглашённых бронируют разом. Подарок получили ${lucky.gifts}. Ждали ровно пять.`];
+        if (lucky.gifts !== 5) return [`  Денег осталось на пять поездок с подарками, а тридцать приглашённых бронируют разом. Подарок получили ${lucky.gifts}. Ждали ровно пять.`];
         const wrongPrice = lucky.replies.find(({ body }) => body.paid !== (body.gift ? 19000 : 20000));
         if (wrongPrice) return [`  Приглашённый бронирует за 20 000 ₽, подарок ${rub(wrongPrice.body.gift)}, а заплатил он ${rub(wrongPrice.body.paid)}.`];
 
@@ -243,7 +243,7 @@ export default {
       },
       right: [
         // Чужой список — отказ, свой — как был.
-        swap(["async list(@Req() request: Request) {\n  const person = await whoCame(request);\n", "async list(@Req() request: Request, @Param('id') id: string) {\n  const person = await whoCame(request);\n  if (person.id !== Number(id)) throw new Refusal(404, 'Такой страницы нет');\n"], ["import { tooMany } from '../errors.ts';", "import { Refusal, tooMany } from '../errors.ts';"]),
+        swap(["async list(@Req() request: Request) {\n  const person = await whoCame(request);\n", "async list(@Req() request: Request, @Param('id') id: string) {\n  const person = await whoCame(request);\n  if (person.id !== Number(id)) throw new Refusal(404, 'Такой страницы нет');\n"]),
       ],
       wrong: [
         // Имя закрыли, слова друга забыли.
