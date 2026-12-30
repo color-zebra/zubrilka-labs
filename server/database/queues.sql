@@ -60,6 +60,13 @@ CREATE TABLE money (
 -- Журнал обработанных событий: номер, который банк дал событию.
 CREATE TABLE seen_events (id text PRIMARY KEY);
 
+-- Урок 3-4. Очередь к чужому сервису, одна на всех исполнителей: когда можно звонить следующему.
+CREATE TABLE limits (
+  name    text PRIMARY KEY,
+  next_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO limits (name) VALUES ('bank');
+
 -- Задания: дела, которые сервер отложил, а исполнитель сделает. Таблица сразу такая, какой она стала к концу теории:
 -- в уроке 3-1 нужны первые шесть колонок, остальные ждут своих уроков.
 CREATE TABLE jobs (

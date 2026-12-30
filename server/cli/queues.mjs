@@ -24,13 +24,13 @@ export const refundsOf = (id) => query("SELECT * FROM refunds WHERE booking_id =
 export const jobs = () => query("SELECT * FROM jobs ORDER BY id");
 
 /** Возврат прямо в базе, мимо сервера: квартиру приняли, задание записано. Так задание проверяется само, без прошлых. */
-export async function putRefund(id, withheld = 0, run = query) {
+export async function putRefund(id, withheld = 0, run = query, tries = 0) {
   const [row] = await run(
     `WITH b AS (UPDATE bookings SET checked_out_at = now(), withheld = $2 WHERE id = $1 RETURNING id, deposit, payment),
           r AS (INSERT INTO refunds (booking_id, amount) SELECT id, deposit - $2 FROM b RETURNING id, amount),
-          j AS (INSERT INTO jobs (kind, payload) SELECT 'refund', jsonb_build_object('refundId', id) FROM r RETURNING id)
+          j AS (INSERT INTO jobs (kind, payload, tries) SELECT 'refund', jsonb_build_object('refundId', id), $3 FROM r RETURNING id)
      SELECT b.payment, r.id AS "refundId", r.amount, j.id AS "jobId" FROM b, r, j`,
-    [id, withheld],
+    [id, withheld, tries],
   );
   return { booking: id, ...row };
 }
@@ -132,4 +132,32 @@ export async function atOnce(lock, asks) {
   } finally {
     await db.end();
   }
+}
+
+/** Письма прямо в базе, мимо сервера. Возвращает номера заданий. */
+export const putMail = async (numbers) =>
+  (await query("INSERT INTO jobs (kind, payload) SELECT 'mail', jsonb_build_object('to', 'guest' || n || '@example.com', 'text', 'Залог возвращаем') FROM unnest($1::integer[]) AS n RETURNING id", [numbers])).map(({ id }) => id);
+
+/**
+ * Записывает каждую неудачу и паузу, которую после неё назначили. Следит сама база, поэтому точно и для любого решения.
+ * Возвращает функцию: tries, pause — секунд, until — до какого времени ждать, next — когда взяли снова.
+ */
+export async function watchPauses() {
+  await query(`
+    CREATE TABLE lab_pauses (job bigint, tries integer, pause float8, until float8);
+    CREATE TABLE lab_takes (job bigint, at float8);
+    CREATE FUNCTION lab_watch() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF NEW.tries > OLD.tries THEN
+        INSERT INTO lab_pauses VALUES (NEW.id, NEW.tries, extract(epoch FROM NEW.not_before - clock_timestamp()), extract(epoch FROM NEW.not_before));
+      ELSIF NEW.take_no > OLD.take_no THEN
+        INSERT INTO lab_takes VALUES (NEW.id, extract(epoch FROM clock_timestamp()));
+      END IF;
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER lab_watch AFTER UPDATE ON jobs FOR EACH ROW EXECUTE FUNCTION lab_watch();`);
+  return () => query(`
+    SELECT job, tries, pause, until,
+           (SELECT min(at) FROM lab_takes AS t WHERE t.job = p.job AND t.at > p.until - p.pause) AS next
+    FROM lab_pauses AS p`);
 }

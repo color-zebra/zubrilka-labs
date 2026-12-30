@@ -35,10 +35,22 @@ export async function release(id) {
   console.log(status ? `Ответ сервера: ${status} ${JSON.stringify(body)}` : `Сервер не ответил: ${error}.`);
 }
 
+/** Дежурный запускает задание с разбора заново. */
+export async function retry(id) {
+  if (!/^\d+$/.test(id ?? "")) throw new Stop("Назовите номер задания из таблицы lab jobs: lab retry 3");
+  const { status, body, error } = await post(`/jobs/${id}/retry`, {});
+  if (status === 404) throw new Stop("Запускать задания заново сервер научится в уроке 3-4.");
+  console.log(status ? `Ответ сервера: ${status} ${JSON.stringify(body)}` : `Сервер не ответил: ${error}.`);
+}
+
 const EVENTS = { обычно: "рассказывает о каждом возврате по разу", дважды: "присылает события дважды и не по порядку", нет: "ничего не рассказывает" };
 
 const STATES = { waiting: "ждёт", done: "сделано", review: "на разборе", dropped: "решили не делать" };
 const SHOWN = 15;
+const deed = ({ kind, payload }) => {
+  const text = `${kind} ${Object.values(payload).join(" ")}`;
+  return text.length > 28 ? `${text.slice(0, 27)}…` : text;
+};
 
 export async function showJobs() {
   const rows = await query(
@@ -59,7 +71,7 @@ export async function showJobs() {
   };
   table([
     ["№", "дело", "что с ним", "не вышло", "взятий", "лежит", "ошибка"],
-    ...rows.slice(0, SHOWN).map((row) => [row.id, `${row.kind} ${Object.values(row.payload).join(" ")}`, what(row), row.tries, row.take_no, ago(row.age), (row.last_error ?? "").slice(0, 60)]),
+    ...rows.slice(0, SHOWN).map((row) => [row.id, deed(row), what(row), row.tries, row.take_no, ago(row.age), (row.last_error ?? "").slice(0, 60)]),
   ]);
   if (rows.length > SHOWN) console.log(`  …и ещё ${rows.length - SHOWN}`);
 }
@@ -77,6 +89,12 @@ export async function bank(mode, how) {
     if (!EVENTS[how]) throw new Stop(`Как банку рассказывать о возвратах? Варианты: ${Object.keys(EVENTS).map((word) => `lab bank события ${word}`).join(", ")}.`);
     await neighbors("ledger", { events: how });
     return console.log(`Банк теперь ${EVENTS[how]}.`);
+  }
+  if (mode === "закрыть") {
+    const [row] = await query("SELECT payment FROM bookings WHERE id = $1", [/^\d+$/.test(how ?? "") ? how : 0]);
+    if (!row) throw new Stop("Чью карту закрыть? Назовите бронь: lab bank закрыть 7");
+    await neighbors("ledger", { closed: [row.payment] });
+    return console.log(`Карта гостя с бронью ${how} закрыта: деньги на неё банк не вернёт.`);
   }
   if (mode) {
     if (!MODES[mode]) throw new Stop(`Как работать банку? Например: lab bank молчит. Варианты: ${Object.keys(MODES).join(", ")}.`);

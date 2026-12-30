@@ -15,6 +15,8 @@ export const newBank = (site) => ({
   limit: 0,
   /** Карты, на которые деньги уже не вернуть: номера платежей. */
   closed: new Set(),
+  /** Платежи, на которых банк всегда ломается: ответ 500, сколько ни повторяй. */
+  broken: new Set(),
   /** Как ответить на ближайшие запросы, по одному; потом — как обычно. */
   plan: [],
   /** Придержать все ответы, пока не отпустят: так проверка застаёт исполнителя посреди звонка. */
@@ -25,12 +27,13 @@ export const newBank = (site) => ({
 const send = (response, status, body, headers = {}) =>
   response.writeHead(status, { "content-type": "application/json; charset=utf-8", ...headers }).end(JSON.stringify(body));
 
-export function setBank(bank, { mode, delay, limit, closed, plan, hold, events }) {
+export function setBank(bank, { mode, delay, limit, closed, broken, plan, hold, events }) {
   if (events) bank.events = events;
   if (mode) bank.mode = mode;
   if (delay !== undefined) bank.delay = delay;
   if (limit !== undefined) bank.limit = limit;
   if (closed) bank.closed = new Set(closed);
+  if (broken) bank.broken = new Set(broken);
   if (plan) bank.plan = [...plan];
   if (hold && !bank.gate) bank.gate = new Promise((resolve) => (bank.open = resolve));
   if (hold === false && bank.gate) {
@@ -117,10 +120,11 @@ export async function serveBank(bank, body, request, response) {
   }
   if (typeof call.payment !== "string" || !Number.isInteger(call.amount) || call.amount <= 0) return reply(400, { error: "Нужны payment и amount: номер платежа и целая сумма в рублях" });
   const mode = bank.plan.shift() ?? bank.mode;
+  if (mode === "часто") return reply(429, { error: "Слишком часто" }, { "retry-after": "1" });
   if (mode === "поздно") return move(bank, call);
   if (mode === "молчит") return;
   await pause(bank.delay);
-  if (mode === "отказывает") return reply(500, { error: "Банк сломался" });
+  if (mode === "отказывает" || bank.broken.has(call.payment)) return reply(500, { error: "Банк сломался" });
   if (bank.closed.has(call.payment)) return reply(422, { error: "Карта закрыта, деньги на неё не вернуть" });
   await bank.gate;
   // Кто не дождался, тот ушёл раньше, чем банк успел что-то сделать.
