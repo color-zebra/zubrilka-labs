@@ -5,7 +5,13 @@ CREATE TABLE people (
   name text NOT NULL,
   email text NOT NULL UNIQUE,
   phone text NOT NULL UNIQUE,
-  password text NOT NULL
+  password text NOT NULL,
+  -- Профиль (урок 4-3). Первые два поля человек правит сам, остальные ставит только «Ключ».
+  city text NOT NULL DEFAULT '',
+  about text NOT NULL DEFAULT '',
+  bonus integer NOT NULL DEFAULT 0,
+  verified boolean NOT NULL DEFAULT false,
+  role text NOT NULL DEFAULT 'guest'
 );
 
 INSERT INTO people VALUES
@@ -260,3 +266,128 @@ CREATE TABLE stays (
 INSERT INTO stays (person_id, city, day)
 SELECT 1 + n % 200, (ARRAY['Сочи', 'Казань', 'Калининград', 'Пермь'])[1 + n % 4], date '2032-07-10' + n % 60
 FROM generate_series(0, 599) AS n;
+
+-- Квартиры, брони и сообщения хозяину (урок 4-3). Адрес, код от двери и телефон хозяина — для того, кто заплатил.
+CREATE TABLE flats (
+  id integer PRIMARY KEY,
+  owner_id integer NOT NULL REFERENCES people,
+  title text NOT NULL,
+  city text NOT NULL,
+  price integer NOT NULL,
+  about text NOT NULL,
+  address text NOT NULL,
+  door text NOT NULL
+);
+INSERT INTO flats
+SELECT n, CASE n WHEN 8 THEN 2 ELSE 100 + n END,
+  (ARRAY['Студия у моря', 'Двушка с балконом', 'Комната во дворике', 'Квартира под крышей', 'Дом с печкой'])[1 + n % 5],
+  (ARRAY['Сочи', 'Казань', 'Калининград', 'Пермь'])[1 + n % 4],
+  (ARRAY[3000, 4800, 6500, 9000, 12000, 20000])[1 + (n + 4) % 6],
+  'Тихий двор, чайник, вид из окна номер ' || n,
+  'Приморская улица, ' || n || ', квартира ' || n + 11,
+  'код ' || 4400 + n * 13
+FROM generate_series(1, 40) AS n;
+CREATE TABLE bookings (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  flat_id integer NOT NULL REFERENCES flats,
+  person_id integer NOT NULL REFERENCES people,
+  day date NOT NULL,
+  price integer NOT NULL,
+  -- new — ждёт оплаты, paid — оплачена, done — гость пожил и уехал, cancelled — отменена.
+  status text NOT NULL DEFAULT 'new',
+  -- «Приведи друга» (урок 4-6): кто пригласил, скидка гостю, бонус пригласившему и сколько гость заплатил.
+  inviter_id integer REFERENCES people,
+  gift integer NOT NULL DEFAULT 0,
+  bonus integer NOT NULL DEFAULT 0,
+  paid integer NOT NULL DEFAULT 0
+);
+INSERT INTO bookings (flat_id, person_id, day, price, status) VALUES
+  (8, 1, '2032-07-17', 3000, 'paid'), (8, 5, '2032-07-24', 3000, 'new'), (8, 30, '2032-07-20', 3000, 'cancelled');
+CREATE TABLE messages (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  flat_id integer NOT NULL REFERENCES flats,
+  person_id integer NOT NULL REFERENCES people,
+  text text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Командировки (урок 4-5). Две компании: банк «Отрог» и «Линза». subject — номер человека у того, кто его проверил при входе.
+CREATE TABLE companies (
+  id integer PRIMARY KEY,
+  name text NOT NULL,
+  -- Как компания подписывается, когда ручается за своего сотрудника.
+  issuer text NOT NULL UNIQUE,
+  -- До какой суммы поездку согласует руководитель отдела. Дороже — финансовый директор.
+  trip_limit integer NOT NULL
+);
+INSERT INTO companies VALUES
+  (1, 'Банк «Отрог»', 'https://login.otrog.example', 50000), (2, '«Линза»', 'https://login.linza.example', 20000);
+CREATE TABLE staff (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  company_id integer NOT NULL REFERENCES companies,
+  subject text NOT NULL,
+  name text NOT NULL,
+  email text NOT NULL,
+  department text NOT NULL,
+  -- employee — сотрудник, approver — руководитель отдела, finance — финансовый директор.
+  role text NOT NULL DEFAULT 'employee',
+  UNIQUE (company_id, subject)
+);
+INSERT INTO staff (company_id, subject, name, email, department, role) VALUES
+  (1, '2201', 'Регина Ким', 'r.kim@otrog.example', 'розница', 'approver'),
+  (1, '3107', 'Борис Лапин', 'b.lapin@otrog.example', 'розница', 'employee'),
+  (1, '3318', 'Анна Котова', 'a.kotova@otrog.example', 'розница', 'employee'),
+  (1, '1002', 'Вера Гай', 'v.gai@otrog.example', 'правление', 'finance'),
+  (1, '2202', 'Тимур Асланов', 't.aslanov@otrog.example', 'ипотека', 'approver'),
+  (1, '3240', 'Нина Орлова', 'n.orlova@otrog.example', 'ипотека', 'employee'),
+  (2, '9052', 'Роза Миронова', 'r.mironova@linza.example', 'продажи', 'employee'),
+  (2, '1002', 'Глеб Чиж', 'g.chizh@linza.example', 'правление', 'finance');
+INSERT INTO staff (company_id, subject, name, email, department)
+SELECT 1, (4000 + n)::text, 'Сотрудник ' || n, 's' || n || '@otrog.example',
+  (ARRAY['розница', 'ипотека', 'карты', 'касса', 'охрана', 'право', 'кадры', 'правление'])[1 + n % 8]
+FROM generate_series(1, 32) AS n;
+CREATE TABLE staff_sessions (
+  id text PRIMARY KEY,
+  staff_id integer NOT NULL REFERENCES staff
+);
+CREATE TABLE trips (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  company_id integer NOT NULL REFERENCES companies,
+  staff_id integer NOT NULL REFERENCES staff,
+  -- Отдел, который платит: каким он был в день заказа.
+  department text NOT NULL,
+  city text NOT NULL,
+  starts date NOT NULL,
+  ends date NOT NULL,
+  cost integer NOT NULL,
+  -- waiting — ждёт согласования, approved — согласована, cancelled — отменена.
+  status text NOT NULL DEFAULT 'waiting'
+);
+INSERT INTO trips (company_id, staff_id, department, city, starts, ends, cost, status)
+SELECT s.company_id, s.id, s.department,
+  (ARRAY['Казань', 'Пермь', 'Сочи', 'Калининград'])[1 + (s.id + k) % 4],
+  date '2032-02-02' + k * 14 + s.id % 7, date '2032-02-04' + k * 14 + s.id % 7, 9000 + (s.id * 37 + k * 11) % 30 * 1000, 'approved'
+FROM staff s, generate_series(0, 7) AS k;
+-- Готовые файлы. Кто заказал, пока никто не записывает.
+CREATE TABLE exports (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  company_id integer NOT NULL REFERENCES companies,
+  staff_id integer REFERENCES staff,
+  file text
+);
+
+-- «Приведи друга» (урок 4-6).
+CREATE TABLE invites (
+  code text PRIMARY KEY,
+  person_id integer NOT NULL REFERENCES people,
+  email text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX ON invites (person_id);
+-- Сколько рублей отдали на подарки и сколько всего можно.
+CREATE TABLE promo (
+  id integer PRIMARY KEY,
+  total integer NOT NULL,
+  spent integer NOT NULL DEFAULT 0
+);
+INSERT INTO promo VALUES (1, 300000);

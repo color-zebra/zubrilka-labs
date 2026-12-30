@@ -2,7 +2,7 @@
 // то ему и проверят. Ходит всё это только к серверу лаборатории: адрес прибит в http.mjs, снаружи передают один путь.
 import { query } from "./db.mjs";
 import { ask, neighbors, post } from "./http.mjs";
-import { sleep } from "./world.mjs";
+import { sleep, Stop } from "./world.mjs";
 
 /** «Час» счётчиков в уроках 4-*, как в limits.ts ученика, в миллисекундах. */
 export const HOUR = 6000;
@@ -29,7 +29,10 @@ export const login = (email, password, where, options) => post("/login", { email
 /** Пароль гостя с этим номером: тот же счёт, что и в database/attacks.sql. */
 const WORDS = ["sochi", "leto", "more", "veter", "sosna", "kofe", "lodka", "maiak", "ozero", "gora"];
 export const passwordOf = (id) => `${WORDS[(id - 1) % 10]}-${WORDS[((id - 1) * 7 + 3) % 10]}-${1000 + ((id * 7919) % 9000)}`;
-export const emailOf = (id) => (({ 1: "olga", 2: "igor", 5: "lidia" })[id] ?? `guest${id}`) + "@example.com";
+const NAMED = { 1: "olga", 2: "igor", 5: "lidia" };
+export const emailOf = (id) => `${NAMED[id] ?? `guest${id}`}@example.com`;
+/** Номер гостя по имени из его почты: olga, guest31. Нет такого — undefined. */
+export const idOf = (name) => Array.from({ length: 200 }, (_, i) => i + 1).find((id) => emailOf(id) === `${name}@example.com`);
 
 /** Браузер: помнит cookie и приходит всегда с одного адреса. */
 export class Browser {
@@ -56,6 +59,20 @@ export class Browser {
   post(path, body = {}, options) {
     return this.ask("POST", path, body, options);
   }
+
+  patch(path, body = {}) {
+    return this.ask("PATCH", path, body);
+  }
+}
+
+/** Гость с этим номером вошёл с этого адреса, как положено: спросили код из письма — ввёл. */
+export async function insider(id, where) {
+  const browser = new Browser(where);
+  const email = emailOf(id);
+  let reply = await browser.post("/login", { email, password: passwordOf(id) });
+  if (reply.status === 202) reply = await browser.post("/login/code", { email, code: codeIn((await lettersTo(email)).at(-1)) });
+  if (!passed(reply)) throw new Stop(`Гость ${email} входит с верным паролем, а сервер отвечает ${said(reply)}. Вход — дело урока 4-2: верните его код командой lab start.`);
+  return browser;
 }
 
 /** Письма, которые пришли на эту почту: { to, subject, text, html }. */

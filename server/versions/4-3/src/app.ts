@@ -1,0 +1,24 @@
+import 'reflect-metadata';
+import { Module } from '@nestjs/common';
+import { APP_FILTER, NestFactory } from '@nestjs/core';
+import { CodesModule } from './codes/index.ts';
+import { RefusalFilter } from './errors.ts';
+import { FeedsModule } from './feeds/index.ts';
+import { FlatsModule } from './flats/index.ts';
+import { HealthModule } from './health/index.ts';
+import { LoginModule } from './login/index.ts';
+import { MeModule } from './me/index.ts';
+import { MessagesModule } from './messages/index.ts';
+
+@Module({
+  imports: [
+    CodesModule, LoginModule, MeModule, FeedsModule, FlatsModule, MessagesModule, HealthModule,
+  ],
+  providers: [{ provide: APP_FILTER, useClass: RefusalFilter }],
+})
+export class ServerModule {}
+
+export const createServer = () =>
+  NestFactory.create(ServerModule, {
+    logger: ['error', 'warn'], forceCloseConnections: true,
+  });
