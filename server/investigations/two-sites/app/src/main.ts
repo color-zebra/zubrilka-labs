@@ -7,9 +7,10 @@ import { NestFactory } from '@nestjs/core';
 import type { NextFunction, Request, Response } from 'express';
 import { BookingsController } from './bookings/bookings.controller.ts';
 import { runWith, type Tenant } from './context.ts';
-import { findTenants, warm } from './db/db.ts';
+import { askConnections, findTenants, warm } from './db/db.ts';
 import { FlatsController } from './flats/flats.controller.ts';
 import { log } from './log.ts';
+import { findTrace, remember, type Step } from './trace.ts';
 
 @Module({ controllers: [BookingsController, FlatsController] })
 class AppModule {}
@@ -21,11 +22,16 @@ function enter(req: Request, res: Response, next: NextFunction) {
   const tenant = tenants.get(req.hostname);
   if (!tenant) return void res.status(404).json({ message: 'Такого сайта нет' });
   const began = performance.now();
+  const requestId = randomBytes(3).toString('hex').slice(1);
+  const steps: Step[] = [];
   res.setHeader('x-served-by', hostname());
-  runWith({ tenant, requestId: randomBytes(3).toString('hex').slice(1) }, () => {
+  res.setHeader('x-request-id', requestId);
+  runWith({ tenant, requestId, began, steps }, () => {
     res.once('close', () => {
       const status = res.writableFinished ? res.statusCode : 499;
-      log(status >= 500 ? 'ERROR' : 'INFO', 'http', `${tenant.host} ${req.method} ${req.originalUrl} ${status} ${Math.round(performance.now() - began)}ms`);
+      const line = `${tenant.host} ${req.method} ${req.originalUrl} ${status} ${Math.round(performance.now() - began)}ms`;
+      log(status >= 500 ? 'ERROR' : 'INFO', 'http', line);
+      remember({ req: requestId, line, steps });
     });
     next();
   });
@@ -39,7 +45,7 @@ await app.listen(3000);
 // Второй порт — для выкатки и съёмщика: снаружи его нет, в журнал запросов людей он не попадает.
 let cpu = process.cpuUsage();
 let at = performance.now();
-const INSIDE: Record<string, (() => unknown) | undefined> = {
+const INSIDE: Record<string, ((about: string) => unknown) | undefined> = {
   '/release': () => ({ copy: hostname(), release: Number(process.env.RELEASE), status: 'ok' }),
   '/metrics': () => {
     const used = process.cpuUsage(cpu);
@@ -47,9 +53,12 @@ const INSIDE: Record<string, (() => unknown) | undefined> = {
     [cpu, at] = [process.cpuUsage(), performance.now()];
     return result;
   },
+  '/trace': findTrace,
+  '/connections': askConnections,
 };
-createServer((req, res) => {
-  const answer = INSIDE[req.url!];
-  res.writeHead(answer ? 200 : 404).end(JSON.stringify(answer?.() ?? null));
+createServer(async (req, res) => {
+  const [path, about = ''] = req.url!.split('?');
+  const answer = INSIDE[path];
+  res.writeHead(answer ? 200 : 404).end(JSON.stringify((await answer?.(about)) ?? null));
 }).listen(3001);
 log('INFO', 'main', `ready, release ${process.env.RELEASE}`);

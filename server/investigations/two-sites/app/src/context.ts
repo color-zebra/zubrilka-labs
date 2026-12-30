@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { Step } from './trace.ts';
 
 export interface Tenant {
   id: number;
@@ -9,6 +10,9 @@ export interface Tenant {
 export interface Context {
   tenant: Tenant;
   requestId: string;
+  /** Когда запрос пришёл, по performance.now(), и что он успел сделать. */
+  began: number;
+  steps: Step[];
 }
 
 const box = new AsyncLocalStorage<Context>();

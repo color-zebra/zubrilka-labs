@@ -1,5 +1,6 @@
 // Записывалка: ходит на оба сайта как люди и записывает каждый ответ. node record.mjs <сценарий> <начало записи, мс>
 // Пишет в /out: requests.jsonl — все запросы; numbers.jsonl — приборы копий раз в 10 секунд; bookings.jsonl — брони, чьи суммы спрашивали.
+// Если в сценарии есть обход, ещё traces.jsonl — шаги страниц «Гавани», probe.jsonl — одни и те же страницы, спрошенные у каждой копии раз в полминуты.
 import { createWriteStream, writeFileSync } from "node:fs";
 import { Agent, request } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -12,13 +13,17 @@ const end = start + scenario.seconds * 1000;
 const COPIES = ["server-1", "server-2", "server-3", "server-4"];
 const SITES = { 1: "klyuch.example", 2: "gavan.example" };
 
-let state = scenario.seed;
-function random() {
-  state = (state + 0x6d2b79f5) >>> 0;
-  let x = Math.imul(state ^ (state >>> 15), 1 | state);
-  x ^= x + Math.imul(x ^ (x >>> 7), 61 | x);
-  return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+/** Случайные числа, которые с тем же seed повторяются. */
+function numbersFrom(seed) {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let x = Math.imul(state ^ (state >>> 15), 1 | state);
+    x ^= x + Math.imul(x ^ (x >>> 7), 61 | x);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
 }
+const random = numbersFrom(scenario.seed);
 const upTo = (n) => Math.floor(random() * n);
 /** Пауза до следующего события, если в среднем их одно в mean мс: люди не приходят по метроному. */
 const pause = (mean) => sleep(-Math.log(1 - random()) * mean);
@@ -28,30 +33,63 @@ await db.connect();
 const agent = new Agent({ keepAlive: true, maxSockets: Infinity });
 const requests = createWriteStream("/out/requests.jsonl");
 
-/** Один запрос. kind — вид адреса без номеров, about — что дописать в строку записи. */
-function ask(tenant, kind, path, { method = "GET", body, about } = {}) {
+/** Один запрос. kind — вид адреса без номеров, about — что дописать в строку записи, copy — спросить эту копию мимо прокси. */
+function ask(tenant, kind, path, { method = "GET", body, about, copy: only } = {}) {
   const at = Date.now();
   return new Promise((resolve) => {
     const text = body && JSON.stringify(body);
     const sent = request({
-      host: "proxy", port: 8080, path, method, agent,
+      host: only ?? "proxy", port: only ? 3000 : 8080, path, method, agent,
       headers: { host: SITES[tenant], ...(text ? { "content-type": "application/json", "content-length": Buffer.byteLength(text) } : {}) },
     }, async (answer) => {
       const chunks = [];
       for await (const chunk of answer) chunks.push(chunk);
-      done(answer.statusCode, JSON.parse(Buffer.concat(chunks).toString() || "null"), answer.headers["x-served-by"]);
+      done(answer.statusCode, JSON.parse(Buffer.concat(chunks).toString() || "null"), answer.headers["x-served-by"], answer.headers["x-request-id"]);
     });
     sent.on("error", () => done(0, null));
-    function done(status, data, copy) {
-      if (at >= start && at < end) requests.write(`${JSON.stringify({ t: at - start, tenant, kind, status, ms: Date.now() - at, copy, ...about?.(data) })}\n`);
-      resolve({ status, data });
+    function done(status, data, copy, req) {
+      if (at >= start && at < end) requests.write(`${JSON.stringify({ t: at - start, tenant, kind, status, ms: Date.now() - at, copy, ...about?.(data, req) })}\n`);
+      resolve({ status, data, copy, req, t: at - start });
     }
     sent.end(text);
   });
 }
 
 const CITIES = { 1: ["Сочи", "Казань", "Тверь", "Псков", "Калининград"], 2: ["Сочи", "Калининград"] };
-const flatOf = (tenant) => (tenant === 1 ? 1 + upTo(30_000) : 30_001 + upTo(600));
+const FIRST = scenario.shared ? 1 : 30_001;
+const own = Array.from({ length: 600 }, (_, i) => FIRST + i);
+
+/** Кого открывают чаще: место в очереди решает случай, но у «Ключа» старые квартиры, с малыми номерами, стоят в ней впереди. */
+function byPopularity(numbers, shift, power) {
+  // Любимые квартиры у всех прогонов одни и те же.
+  const luck = numbersFrom(20311217);
+  const order = numbers.map((number) => [number, shift(number) * luck()]).sort((a, b) => a[1] - b[1]);
+  let sum = 0;
+  const upTo = order.map((_, place) => (sum += 1 / (place + 3) ** power));
+  return () => {
+    const at = random() * sum;
+    let [from, to] = [0, upTo.length - 1];
+    while (from < to) {
+      const middle = (from + to) >> 1;
+      if (upTo[middle] < at) from = middle + 1;
+      else to = middle;
+    }
+    return order[from][0];
+  };
+}
+const popular = scenario.sweep && {
+  1: byPopularity(Array.from({ length: 30_000 }, (_, i) => i + 1), (number) => (number <= 2000 ? 0.12 : 1), 0.9),
+  2: byPopularity(own, () => 1, 0.7),
+};
+const flatOf = (tenant) => popular?.[tenant]() ?? (tenant === 1 ? 1 + upTo(30_000) : 30_001 + upTo(600));
+
+/** Чья квартира пришла на самом деле. Адрес у каждой свой, цена — нет, поэтому цену сверяем со своей квартирой. */
+const { rows: flats } = await db.query("SELECT tenant_id AS tenant, number, address, city, night_price FROM flats");
+const flatAt = new Map(flats.map((flat) => [`${flat.tenant}:${flat.number}`, flat]));
+const notOurs = (tenant, flat) => flat.address !== flatAt.get(`${tenant}:${flat.number}`)?.address;
+const aboutPage = (tenant, flat, mark) => popular && ((data, req) => ({ flat, req, ...(data?.address && notOurs(tenant, data) ? { foreign: true } : {}), ...mark }));
+const aboutQuote = (tenant, flat, mark) => popular && ((data) => ({ flat, ...(data?.nightPrice && data.nightPrice !== flatAt.get(`${tenant}:${flat}`).night_price ? { foreign: true } : {}), ...mark }));
+const aboutSearch = (tenant, mark) => popular && ((data) => ({ ...(data?.some?.((flat) => notOurs(tenant, flat)) ? { foreign: true } : {}), ...mark }));
 /** Чем новее бронь, тем чаще её открывают. */
 const { rows: ofGavan } = await db.query("SELECT id FROM bookings WHERE tenant_id = 2 ORDER BY id DESC");
 const gavan = new Set(ofGavan.map(({ id }) => id));
@@ -86,14 +124,58 @@ async function cancel(tenant, id) {
   }
 }
 
+/** Страница квартиры. Если её открывали на сайте «Гавани», забираем у копии ещё и шаги: другой раз они нигде не записаны. */
+async function page(tenant, flat, { mark, copy } = {}) {
+  const answer = await ask(tenant, "GET /flats/:number", `/flats/${flat}`, { about: aboutPage(tenant, flat, mark), copy });
+  if (popular && tenant === 2 && answer.copy) {
+    const trace = await fetch(`http://${answer.copy}:3001/trace?${answer.req}`).then((got) => got.json());
+    traces.write(`${JSON.stringify({ t: answer.t, copy: answer.copy, flat, city: answer.data?.city, foreign: notOurs(2, answer.data), ...mark, ...trace })}\n`);
+  }
+  return answer;
+}
+const traces = popular && createWriteStream("/out/traces.jsonl");
+
+/** Обход: программа открывает на сайте «Гавани» все 600 страниц подряд, спрашивает к каждой цену, а в конце — поиск и последние брони. */
+async function sweep() {
+  await sleep(start + scenario.sweep.at * 1000 - Date.now());
+  const mark = { sweep: true };
+  for (const flat of own) {
+    const next = sleep(700 + random() * 600);
+    await page(2, flat, { mark });
+    await ask(2, "GET /flats/:number/quote", `/flats/${flat}/quote?nights=3`, { about: aboutQuote(2, flat, mark) });
+    await next;
+  }
+  for (let n = 0; n < 60; n += 1) {
+    await ask(2, "GET /flats", `/flats?city=${encodeURIComponent(CITIES[2][n % 2])}`, { about: aboutSearch(2, mark) });
+    const { rows } = await db.query("SELECT b.id, f.city, f.night_price FROM bookings AS b JOIN flats AS f ON f.id = b.flat_id WHERE b.id = $1", [ofGavan[n].id]);
+    await ask(2, "GET /bookings/:id", `/bookings/${ofGavan[n].id}`, { about: (data) => ({ ...(data?.city !== rows[0].city || data?.nightPrice !== rows[0].night_price ? { foreign: true } : {}), ...mark }) });
+    await sleep(300 + random() * 300);
+  }
+}
+
+/** Одни и те же страницы, спрошенные у каждой копии напрямую раз в полминуты. */
+async function probe() {
+  const { at, flats: asked } = scenario.probe;
+  const out = createWriteStream("/out/probe.jsonl");
+  await Promise.all(COPIES.map(async (copy, i) => {
+    for (let time = start + at * 1000 + i * 1700; time < end; time += 30_000) {
+      await sleep(time - Date.now());
+      for (const flat of asked) {
+        const { t, data, req } = await page(2, flat, { mark: { probe: true }, copy });
+        out.write(`${JSON.stringify({ t, copy, flat, req, title: data.title, city: data.city, foreign: notOurs(2, data) })}\n`);
+      }
+    }
+  }));
+}
+
 /** Действия людей; первое число — доля. */
 const ACTIONS = [
   [0.5, (tenant) => {
     const flat = flatOf(tenant);
-    ask(tenant, "GET /flats/:number", `/flats/${flat}`);
-    ask(tenant, "GET /flats/:number/quote", `/flats/${flat}/quote?nights=${1 + upTo(7)}`);
+    page(tenant, flat);
+    ask(tenant, "GET /flats/:number/quote", `/flats/${flat}/quote?nights=${1 + upTo(7)}`, { about: aboutQuote(tenant, flat) });
   }],
-  [0.33, (tenant) => ask(tenant, "GET /flats", `/flats?city=${encodeURIComponent(CITIES[tenant][upTo(CITIES[tenant].length)])}`)],
+  [0.33, (tenant) => ask(tenant, "GET /flats", `/flats?city=${encodeURIComponent(CITIES[tenant][upTo(CITIES[tenant].length)])}`, { about: aboutSearch(tenant) })],
   [0.14, async (tenant) => {
     const id = bookingOf(tenant);
     const { status, data } = await bookingPage(tenant, id);
@@ -146,7 +228,9 @@ async function numbers() {
 }
 
 people();
-leaving();
+if (scenario.leaving) leaving();
+if (scenario.sweep) sweep();
+if (scenario.probe) probe();
 await numbers();
 // Последние ответы ещё идут.
 await sleep(9000);

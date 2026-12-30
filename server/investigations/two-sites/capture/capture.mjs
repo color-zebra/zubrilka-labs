@@ -36,10 +36,13 @@ function machine() {
 compose({}, "down", "-v");
 save("machine.txt", machine());
 compose({}, "up", "-d", "--wait", "postgres");
-const before = Object.fromEntries(copies.map((copy) => [`RELEASE_${copy.at(-1)}`, copy === scenario.held ? "2089" : "2105"]));
+const release = scenario.release ?? 2108;
+const psql = (user, input) => execFileSync("docker", ["compose", "exec", "-T", "postgres", "psql", "-aX", "-U", user, "klyuch"], { cwd, input, encoding: "utf8" });
+if (scenario.shared) psql("postgres", "UPDATE flats SET number = number - 30000 WHERE tenant_id = 2;");
+const before = Object.fromEntries(copies.map((copy) => [`RELEASE_${copy.at(-1)}`, copy === scenario.held ? "2089" : String(release - 3)]));
 compose(before, "up", "-d", ...copies);
 for (const copy of copies) while (!(await ask(compose, before, copy))) await new Promise((done) => setTimeout(done, 300));
-const { log, env } = await rollout({ release: 2108, from: 2105, copies, held: scenario.held, compose, clock });
+const { log, env } = await rollout({ release, from: release - 3, copies, held: scenario.held, compose, clock });
 save("rollout.log", log);
 compose(env, "up", "-d", "--no-deps", "proxy");
 if (Date.now() > start - 20_000) throw new Error("Не успели прогреться: увеличьте PREPARE");
@@ -47,5 +50,16 @@ console.log(`Запись с ${new Date(start).toISOString()}, ${scenario.second
 compose(env, "run", "--rm", "-T", "recorder", "node", "/stand/capture/record.mjs", name, String(start));
 save("releases.jsonl", `${(await Promise.all(copies.map((copy) => ask(compose, env, copy)))).map((answer) => JSON.stringify(answer)).join("\n")}\n`);
 for (const copy of copies) save(`${copy}.log`, compose(env, "logs", "--no-color", "--no-log-prefix", copy));
+if (scenario.probe) {
+  // Тот же запрос, что в FlatsTable.byNumber, от имени сервера: сначала назвать заказчика, потом спросить квартиру.
+  const [flat] = scenario.probe.flats;
+  save("row.txt", [2, 1].map((tenant) => psql("klyuch_app", `BEGIN;
+SELECT set_config('app.tenant', '${tenant}', true);
+SELECT number, title, city, address, night_price AS "nightPrice" FROM flats WHERE tenant_id = $1 AND number = $2 \\bind ${tenant} ${flat} \\g
+COMMIT;
+`)).join("\n"));
+  const inside = "fetch('http://localhost:3001/connections').then((r)=>r.text()).then(console.log)";
+  save("connections.jsonl", copies.map((copy) => JSON.stringify({ copy, connections: JSON.parse(compose(env, "exec", "-T", copy, "node", "-e", inside)) })).join("\n") + "\n");
+}
 save("machine-after.txt", machine());
 console.log(`Готово: ${out}`);
