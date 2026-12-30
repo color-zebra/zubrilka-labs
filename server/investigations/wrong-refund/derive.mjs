@@ -9,8 +9,6 @@ const MONEY = /^\S+T(\d\d):(\d\d):\S+ (\S+) INFO +\[money\] +req=\S+ (page|butto
 const json = (text) => text.trim().split("\n").map((line) => JSON.parse(line));
 const at = (list, share) => list.toSorted((a, b) => a - b)[Math.floor(list.length * share)];
 const number = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, " ");
-/** 2031-11-18 03:20 → 18 ноября, 03:20. */
-const created = (stamp) => `${Number(stamp.slice(8, 10))} ноября, ${stamp.slice(11)}`;
 const average = (list) => Math.round(list.reduce((sum, n) => sum + n, 0) / list.length);
 
 /** Что оставить от журналов: всё о бронях с заездом завтра и условиями от 17 ноября. */
@@ -38,6 +36,8 @@ export default ({ read }) => {
   const { lines, list } = settlements(read);
   const early = list.filter((one) => one.early);
   const count = (part) => [part.length, part.filter((one) => !one.kept).length, part.filter((one) => one.kept).length].map(number);
+  // Те же расчёты по броням: сколько броней и у скольких из них хотя бы один расчёт удержал ночь.
+  const bookings = (part) => [part, part.filter((one) => one.kept)].map((some) => number(new Set(some.map((one) => one.booking)).size));
   const requests = json(read("requests.jsonl")).filter(({ t }) => t >= LAST.from * 1000);
   const numbers = json(read("numbers.jsonl")).filter(({ second }) => second > LAST.from && second <= LAST.to);
   // Брони, в которых до полудня нажимали «Отменить», по номеру.
@@ -48,24 +48,24 @@ export default ({ read }) => {
     copies: {
       rows: COPIES.map((copy, i) => {
         const own = requests.filter((r) => r.copy === copy);
-        return [copy, number(own.length), String(own.filter((r) => r.status >= 500).length), `${at(own.map((r) => r.ms), 0.5)} мс`, `${at(own.map((r) => r.ms), 0.99)} мс`,
-          `${average(numbers.map((n) => n.copies[i].cpu))} %`, `${average(numbers.map((n) => n.copies[i].rssMb))} МБ`];
+        return [copy, number(own.length), String(own.filter((r) => r.status >= 500).length), `${at(own.map((r) => r.ms), 0.99)} мс`,
+          `${average(numbers.map((n) => n.copies[i].cpu))} %`];
       }),
     },
-    "by-place": { rows: Object.entries(PLACES).map(([place, title]) => [title, ...count(early.filter((one) => one.place === place))]) },
+    "by-place": { rows: Object.entries(PLACES).map(([place, title]) => [title, ...bookings(early.filter((one) => one.place === place))]) },
     "by-city": {
       rows: [
-        ["Калининград", "с 10:00 до 11:20", ...count(list.filter(kaliningrad))],
-        ["остальные города", "с 11:00 до 12:00", ...count(early.filter((one) => !kaliningrad(one)))],
-        ["остальные города", "с 12:00 до 12:20", ...count(list.filter((one) => !one.early))],
+        ["Калининград", "с 10:00 до 11:20", ...bookings(list.filter(kaliningrad))],
+        ["остальные города", "с 11:00 до 12:00", ...bookings(early.filter((one) => !kaliningrad(one)))],
+        ["остальные города", "с 12:00 до 12:20", ...bookings(list.filter((one) => !one.early))],
       ],
     },
     "by-copy": { rows: COPIES.map((copy) => [copy, ...count(early.filter((one) => one.copy === copy))]) },
     versions: { lines: json(read("releases.jsonl")).map((one) => `$ curl -s ${one.copy}:3001/release\n${JSON.stringify(one)}`).join("\n") },
-    rollout: { lines: `$ cat rollout.log\n${read("rollout.log")}` },
+    rollout: { lines: `$ tail -6 rollout.log\n${read("rollout.log")}` },
     "booking-log": { lines: lines.filter((line) => line.includes("[money]") && line.includes("booking=1774049")).join("\n") },
     "saved-terms": {
-      rows: pressed.map((b) => [String(b.id), b.city, created(b.created), `${number(b.price)} ₽`, `${number(b.night_price)} ₽`, `${b.terms.freeDays} дня`, `${b.terms.freeUntilHour}:00`]),
+      rows: pressed.map((b) => [String(b.id), b.city, `${number(b.price)} ₽`, `${b.terms.freeDays} дня`, `${b.terms.freeUntilHour}:00`]),
     },
   };
 };
