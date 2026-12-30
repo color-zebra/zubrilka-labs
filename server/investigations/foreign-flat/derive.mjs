@@ -55,7 +55,7 @@ export default ({ read }) => {
     settings: {
       rows: connections.map(({ copy, connections: own }) => [copy, String(own.length), ...["", "1", "2"].map((tenant) => String(own.filter((one) => one.tenant === tenant).length))]),
     },
-    steps: { lines: [asked[from], asked[from + 20], asked[from + 21]].map(page).join("\n\n") },
+    steps: { lines: [asked[from - 1], asked[from], asked[from + 20]].map(page).join("\n\n") },
     repeat: { lines: asked.slice(from - 4, from + 23).filter((one) => moment(one).endsWith(":00")).map((one) => `${moment(one)}  ${answer(one)}`).join("\n") },
   };
 };
