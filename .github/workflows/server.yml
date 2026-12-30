@@ -17,12 +17,15 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
-        # Практикумы идут рядом: по очереди вышло бы в несколько раз дольше. Третий самый долгий, его варианты поделены пополам.
+        # Практикумы идут рядом: по очереди вышло бы в несколько раз дольше. Третий самый долгий, он поделён по урокам,
+        # каждая часть — 20–25 минут.
         share:
-          - { practicum: 1, part: 1/1 }
-          - { practicum: 2, part: 1/1 }
-          - { practicum: 3, part: 1/2 }
-          - { practicum: 3, part: 2/2 }
+          - { practicum: 1, lessons: '1' }
+          - { practicum: 2, lessons: '2' }
+          - { practicum: 3, lessons: '3-1 3-2' }
+          - { practicum: 3, lessons: '3-3 3-4' }
+          - { practicum: 3, lessons: '3-5' }
+          - { practicum: 3, lessons: '3-6' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -39,7 +42,10 @@ jobs:
         if: matrix.share.practicum == 3
         run: docker compose up -d --wait redis
       - name: Эталоны, другие верные решения и неверные
-        run: docker compose run --rm -e LAB_VERBOSE=1 -e LAB_PART=${{ matrix.share.part }} lab selftest ${{ matrix.share.practicum }}
+        run: |
+          for lesson in ${{ matrix.share.lessons }}; do
+            docker compose run --rm -e LAB_VERBOSE=1 lab selftest $lesson
+          done
       - name: Путь ученика, первый практикум
         if: matrix.share.practicum == 1
         run: |
@@ -75,7 +81,7 @@ jobs:
           docker compose run --rm lab test
           docker compose run --rm lab reset
       - name: Путь ученика, третий практикум
-        if: matrix.share.practicum == 3 && matrix.share.part == '1/2'
+        if: matrix.share.practicum == 3 && matrix.share.lessons == '3-1 3-2'
         run: |
           docker compose run --rm lab start 3-1
           curl --fail --silent http://localhost:54400/health
