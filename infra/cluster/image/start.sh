@@ -18,6 +18,11 @@ END
 cp /lab/registries.yaml /etc/rancher/k3s/registries.yaml
 cp /lab/platform/*.yaml /var/lib/rancher/k3s/server/manifests/
 
+# Запрос к Service, у которого нет ни одной копии, получает отказ сразу и здесь, на узле. Без этой строки он ушёл бы из кластера
+# наружу, и ответ зависел бы от компьютера: где-то тишина, а где-то 502 от Docker Desktop. Правила самого Kubernetes стоят раньше.
+iptables -t nat -C PREROUTING -d 10.43.0.0/16 -p tcp -j DNAT --to-destination 10.42.0.1:1 2>/dev/null ||
+  iptables -t nat -A PREROUTING -d 10.43.0.0/16 -p tcp -j DNAT --to-destination 10.42.0.1:1
+
 # Ключ для ноутбука: тот же, что пишет k3s, но с именем этого контейнера и сразу в пространстве «Экскурсий».
 rm -f /keys/kubeconfig /keys/k3s.yaml
 (
