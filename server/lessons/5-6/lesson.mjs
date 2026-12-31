@@ -198,7 +198,7 @@ export default {
         await until(async () => (await callsTo(7)) > 0, 3000);
         await sleep(2500);
         const tries = await callsTo(7);
-        if (tries > 1) return [`  Почта ответила: такого ящика нет. А сервер пишет туда снова и снова, уже ${tries} раз. Кто раз за разом пишет на несуществующие адреса, похож на того, кто купил чужую базу.`];
+        if (tries > 1) return [`  Почта ответила: такого ящика нет. А сервер пишет туда снова и снова, писем уже: ${tries}. Кто раз за разом пишет на несуществующие адреса, похож на того, кто купил чужую базу.`];
         const lost = await goPay(7, 7);
         await settle(lost.serviceId);
         if (!(await bookingTurns(lost.booking.id, "confirmed"))) return ["  У гостя неверный адрес почты, и из-за этого не подтверждается бронь, за которую он заплатил."];
