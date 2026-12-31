@@ -96,8 +96,8 @@ export default {
         const [victim] = await copies("site");
         await tell(victim.name, "hang");
         const restarted = async () => (await copies("site")).every(({ name, restarts }) => name !== victim.name || restarts > victim.restarts);
-        const took = await until(restarted, 30_000);
-        if (took === null) return "Новая версия у всех. Но мы подвесили одну копию, и за полминуты её никто не перезапустил. Раньше на это уходило десять секунд.";
+        const took = await until(restarted, 20_000);
+        if (took === null) return "Новая версия у всех. Но мы подвесили одну копию, и за двадцать секунд её никто не перезапустил. Раньше хватало десяти.";
         await until(fresh, 45_000, 1000);
         return null;
       },
@@ -108,6 +108,9 @@ export default {
         { name: "дали живости минуту терпения", edit: `manifests/site.yaml
 -            failureThreshold: 5
 +            failureThreshold: 30` },
+        { name: "дали живости терпения впритык", edit: `manifests/site.yaml
+-            failureThreshold: 5
++            failureThreshold: 12` },
         { name: "проверку живости убрали", edit: `manifests/site.yaml
 -          livenessProbe:
 -            httpGet:

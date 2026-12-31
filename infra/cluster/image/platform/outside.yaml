@@ -17,9 +17,11 @@ spec:
   template:
     metadata: { labels: { app: base } }
     spec:
+      volumes: [{ name: data, emptyDir: {} }]
       containers:
         - name: base
           image: registry.tours.example/base:1.0.0
+          volumeMounts: [{ name: data, mountPath: /data }]
           resources: { requests: { cpu: 20m, memory: 64Mi } }
           readinessProbe: { httpGet: { path: /ready, port: 8080 }, periodSeconds: 2 }
 ---

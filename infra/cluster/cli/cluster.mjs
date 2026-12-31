@@ -59,8 +59,11 @@ export async function morning({ wait, folder, outside } = {}) {
   return deploy({ wait, folder });
 }
 
-export async function deploy({ wait = "3s", folder = TOURS } = {}) {
-  const { code, out, err } = await run("bash", [`${folder}/deploy.sh`], { env: { WAIT: wait }, limit: 300 });
+/** На занятом кластере новые копии появляются раньше, чем скрипт дойдёт до следующей строки. Порядок строк тогда виден. */
+const BUSY = { "BASH_FUNC_kubectl%%": '() { command kubectl "$@"; local code=$?; [ "$1 $2" = "rollout restart" ] && sleep 5; return $code; }' };
+
+export async function deploy({ wait = "3s", folder = TOURS, busy = false } = {}) {
+  const { code, out, err } = await run("bash", [`${folder}/deploy.sh`], { env: { WAIT: wait, ...(busy ? BUSY : {}) }, limit: 300 });
   // Выкатка, которая дождалась не всех копий, — ещё не ошибка файлов: что из неё вышло, увидит гость.
   const broken = code !== 0 && !/timed out waiting|exceeded its progress deadline/.test(err);
   return { code, out, err, broken };

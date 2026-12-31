@@ -1,5 +1,5 @@
 import { base, copies } from "../../cli/cluster.mjs";
-import { describe, kubectl, sleep, until, visit } from "../../cli/world.mjs";
+import { describe, getJson, kubectl, sleep, until, visit } from "../../cli/world.mjs";
 
 const book = () => visit("/api/bookings", { method: "POST", body: { walk: "roofs", guest: "Проверка" } });
 const test = () => visit("/sms", { method: "POST", body: { phone: "+7 700 000 00 01" } });
@@ -116,12 +116,17 @@ manifests/ingress.yaml
         if (first.status !== 201) return `Дарина нажала «отправить пробное»: ${said(first)}.`;
         if (!(await base("state")).letters.some((letter) => letter.test)) return "Программа ответила, что сообщение ушло, а до службы сообщений оно не дошло.";
 
-        // Вторая копия просыпается шесть секунд. Пока она не проснулась, запросов ей давать нельзя.
-        await kubectl(["scale", "deployment", "sms", "--replicas=2"]);
+        // Вторая копия просыпается дольше обычного: угадать срок нельзя, можно только спросить. Пока спит, запросов ей давать нельзя.
+        const { spec: { template } } = await getJson(["deployment", "sms", "-n", "tours"]);
+        const [container] = template.spec.containers;
+        delete container.livenessProbe;
+        container.env = [...(container.env ?? []), { name: "BOOT_MS", value: "14000" }];
+        const second = { apiVersion: "v1", kind: "Pod", metadata: { name: "sms-second", labels: template.metadata.labels }, spec: template.spec };
+        await kubectl(["apply", "-n", "tours", "-f", "-"], { input: JSON.stringify(second) });
         const answers = [];
-        for (const end = Date.now() + 14_000; Date.now() < end; await sleep(100)) answers.push(await test());
+        for (const end = Date.now() + 19_000; Date.now() < end; await sleep(100)) answers.push(await test());
         const bad = answers.filter(({ status }) => status !== 201);
-        await kubectl(["scale", "deployment", "sms", "--replicas=1"]);
+        await kubectl(["delete", "pod", "sms-second", "-n", "tours", "--grace-period=1"]);
         if (bad.length > 0) return `Первое сообщение ушло. Потом мы запустили вторую копию sms, и пока она просыпалась, ${bad.length} сообщений из ${answers.length} потерялись: ${said(bad[0])}. Копии, которая ещё не проснулась, уже давали работу.`;
         return null;
       },
@@ -157,6 +162,15 @@ manifests/ingress.yaml
 +              port: 9090` },
       ],
       right: [
+        { name: "подождать десять секунд и считать готовой", edit: `manifests/sms.yaml
+           readinessProbe:
+-            httpGet:
+-              host: status.studio.example
+-              path: /sms
+-              port: 80
++            initialDelaySeconds: 10
++            exec:
++              command: ["true"]` },
         { name: "спрашивает, открыт ли порт", edit: `manifests/sms.yaml
            readinessProbe:
 -            httpGet:

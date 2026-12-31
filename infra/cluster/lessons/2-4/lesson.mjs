@@ -40,7 +40,7 @@ export default {
         // Завтра менеджер впишет другую, и её тоже должны увидеть все.
         try {
           writeFileSync(SETTINGS, before.replace(line, '$1"25"'));
-          await deploy({ wait: "60s" });
+          await deploy({ wait: "60s", busy: true });
           let last;
           const done = await until(async () => {
             last = await discounts();
@@ -65,6 +65,9 @@ export default {
         { name: "скрипт удаляет одну копию", edit: `deploy.sh
  kubectl apply -f manifests/
 +kubectl delete "$(kubectl get pods -l app=price -o name | head -1)"` },
+        { name: "замена копий раньше новых настроек", edit: `deploy.sh
++kubectl rollout restart deployment price || true
+ kubectl apply -f manifests/` },
         { name: "скрипт перезапускает не ту программу", edit: `deploy.sh
  kubectl apply -f manifests/
 +kubectl rollout restart deployment site` },

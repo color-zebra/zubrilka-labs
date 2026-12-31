@@ -137,11 +137,17 @@ manifests/scaling.yaml
         if ((await visit(FLOWS.api)).status !== 200) return "Свободные места не открываются, пускать гостей рано.";
         await base("forget");
         let last = [];
+        let during = [];
         await crowd(FLOWS.api, 110, async (all) => {
           await sleep(45_000);
+          await until(async () => (await readyOf("api")) >= 5, 30_000, 1000);
+          await sleep(3000);
+          const before = all.length;
           await kubectl(["rollout", "restart", "deployment", "api"]);
           await kubectl(["rollout", "status", "deployment", "api", "--timeout=60s"], { limit: 70 });
-          await sleep(5000);
+          await sleep(3000);
+          during = all.slice(before);
+          await sleep(2000);
           const from = all.length;
           await sleep(6000);
           last = all.slice(from);
@@ -150,6 +156,7 @@ manifests/scaling.yaml
         const count = await readyOf("api");
         if (refused > 0) return `Рабочих копий api — ${count}, а на время замены их ещё больше. Соединений не хватило, и база отказала ${refused} раз: «соединений больше нет».`;
         if (peak > FOR_API) return `База никому не отказала, но во время замены копий программы заняли ${peak} соединений из 60. Бухгалтерии нужно десять, и столько уже не осталось.`;
+        if (share(during) > 10 && count >= 5) return `Соединений хватило. Но пока копии api заменяли, ошибку увидели ${share(during)} % гостей: работать было почти некому.`;
         if (share(last) > 3) return `Соединений хватило. Но копий api ${count}, и они не справляются: ошибку видят ${share(last)} % гостей.`;
         return null;
       },
@@ -160,6 +167,15 @@ manifests/scaling.yaml
         { name: "потолок верный, а замену копий не поменяли", edit: `manifests/scaling.yaml
 -  maxReplicas: 20
 +  maxReplicas: 6` },
+        { name: "потолок впритык, а меняют всех сразу", edit: `manifests/scaling.yaml
+-  maxReplicas: 20
++  maxReplicas: 10
+
+manifests/api.yaml
+   name: api
+ spec:
++  strategy:
++    type: Recreate` },
         { name: "потолок опустили слишком низко", edit: `manifests/scaling.yaml
 -  maxReplicas: 20
 +  maxReplicas: 3` },

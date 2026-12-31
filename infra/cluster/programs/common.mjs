@@ -36,11 +36,13 @@ let hung = false;
  */
 export function serve({ name, routes, port = 8080, boot = 0, lab = {}, isReady = () => true, onStop = () => {} }) {
   say(`${name} ${VERSION}: запускаюсь`);
-  // Просьбу остановиться выполняем сразу, как большинство программ, о которых никто не подумал.
+  // Дверь закрываем сразу, а начатое доделываем. Зависшая программа не умеет и этого: уходит как есть.
   process.on("SIGTERM", () => {
     say("меня просят остановиться, выхожу");
-    onStop();
-    process.exit(0);
+    const leave = () => { onStop(); process.exit(0); };
+    if (hung) leave();
+    server.close(leave);
+    setTimeout(leave, 5000);
   });
 
   const answer = (response, { status = 200, type = "application/json; charset=utf-8", body = "" } = {}) => {

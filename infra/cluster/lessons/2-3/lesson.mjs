@@ -55,8 +55,11 @@ export default {
         if (lacking.length < 2) return `Копий api ${lacking.length}, а нужно две: вечером одной не хватит.`;
         if ((await until(async () => (await copies("api")).every(({ ready }) => ready), 10_000)) === null) return `Из ${lacking.length} копий api работает ${(await copies("api")).filter(({ ready }) => ready).length}. Остальным не нашлось места на узле.`;
         const { items } = await getJson(["pods", "-n", "tours"]);
-        const nameless = items.filter(({ spec }) => spec.containers.some(({ resources }) => !resources?.requests?.cpu));
+        const asked = (value = "0") => (value.endsWith("m") ? parseFloat(value) : parseFloat(value) * 1000);
+        const nameless = items.filter(({ spec }) => spec.containers.some(({ resources }) => asked(resources?.requests?.cpu) === 0));
         if (nameless.length > 0) return `Копии запущены, но ${nameless[0].metadata.name} не назвала, сколько процессора ей нужно. Кластер считает, что нисколько, и поставит рядом сколько угодно соседей.`;
+        const modest = items.find(({ spec }) => spec.containers.some(({ resources }) => asked(resources.requests.cpu) < 20));
+        if (modest) return `Копии запущены, но ${modest.metadata.name} просит ${modest.spec.containers[0].resources.requests.cpu} процессора. Под гостями она тратит в десятки раз больше, и кластер об этом не узнает.`;
         for (const [app, count] of [["site", 2], ["price", 2], ["sms", 1], ["cart", 1]]) {
           const running = (await copies(app)).filter(({ image }) => image).length;
           if (running < count) return `Место для api нашлось, но копий ${app} стало ${running}, а было ${count}.`;
@@ -76,6 +79,12 @@ export default {
              requests:
 -              cpu: 1000m
                memory: 64Mi` },
+        { name: "заявка ноль", edit: `manifests/api.yaml
+-              cpu: 1000m
++              cpu: 0` },
+        { name: "заявка для вида", edit: `manifests/api.yaml
+-              cpu: 1000m
++              cpu: 1m` },
         { name: "отобрали место у соседа", edit: `manifests/api.yaml
 -              cpu: 1000m
 +              cpu: 800m
