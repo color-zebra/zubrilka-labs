@@ -40,7 +40,11 @@ export async function selftest(only, onlyTask, times) {
       add(true, "эталон принят", solved);
       add(true, "эталон держится до конца урока", finished);
       for (const [i, answer] of (task.right ?? []).entries()) add(true, `другой верный ответ принят (${i + 1})`, variant(answer));
-      for (const [i, answer] of (task.wrong ?? []).entries()) add(false, `неверный ответ отклонён (${i + 1})`, variant(answer));
+      for (const [i, answer] of (task.wrong ?? []).entries()) {
+        add(false, `неверный ответ отклонён (${i + 1})`, variant(answer));
+        // Человек проверяет урок и целиком, когда решены все задания: соседний код не должен прикрыть ошибку.
+        if (index + 1 < tasks.length) add(false, `неверный ответ отклонён в конце урока (${i + 1})`, putSolution(finished, task.file, textOf(answer, solution)));
+      }
     }
   }
   // Ученик возвращается к старым урокам с кодом последнего: их проверки должны проходить и на нём.

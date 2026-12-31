@@ -171,6 +171,7 @@ async function probeOnce(world) {
     save(77, 702, "Другое объявление");
     if (proposalsOf(78).length !== 1) return "На следующую ночь предложение по тому же объявлению не записалось.";
     if (proposalsOf(77).length !== 2) return "За ту же ночь не записалось предложение по другому объявлению.";
+    if (!save(79, 702, null)) return ["Пришло предложение без причины, база такое не принимает. saveProposal при этом промолчала.", "Предложение пропало, и об этом никто не узнает. Тихо пропускать можно только повтор: INSERT OR IGNORE и пустой catch пропускают всё подряд, а ON CONFLICT DO NOTHING — только его."];
     db.exec("DROP TABLE proposals");
     if (!save(79, 701, "База сломана")) return ["База сломалась: таблицы предложений в ней больше нет. saveProposal при этом промолчала.", "Предложение пропало, и об этом никто не узнает. Тихо пропускать можно только повтор, остальные ошибки пусть летят дальше."];
     return [];
@@ -257,10 +258,11 @@ export default {
       probe: probeOnce,
       right: [
         swap(["  id INTEGER PRIMARY KEY,\n", "  id INTEGER,\n"], ["UNIQUE (night, listing)", "PRIMARY KEY (night, listing)"]),
-        swap(["INSERT INTO proposals", "INSERT OR IGNORE INTO proposals"], [" ON CONFLICT DO NOTHING", ""]),
+        swap(["ON CONFLICT DO NOTHING", "ON CONFLICT (night, listing) DO NOTHING"]),
       ],
       wrong: [
         swap([" ON CONFLICT DO NOTHING", ""]),
+        swap(["INSERT INTO proposals", "INSERT OR IGNORE INTO proposals"], [" ON CONFLICT DO NOTHING", ""]),
         swap(["INSERT INTO proposals", "INSERT OR REPLACE INTO proposals"], [" ON CONFLICT DO NOTHING", ""]),
         swap(["DEFAULT 'waiting',\n  UNIQUE (night, listing)", "DEFAULT 'waiting'"], ["  db.prepare('INSERT", "  if (hasProposal(night, listing)) return;\n  db.prepare('INSERT"], [" ON CONFLICT DO NOTHING", ""]),
         swap(["  db.prepare('INSERT", "  try {\n    db.prepare('INSERT"], [" ON CONFLICT DO NOTHING", ""], ["decision, reason);\n}", "decision, reason);\n  } catch {}\n}"]),

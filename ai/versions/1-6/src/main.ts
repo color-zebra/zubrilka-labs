@@ -1,5 +1,6 @@
 // Сервер «Ключа»: адреса и ответы. Сами функции — в соседних файлах.
 import { createServer, type IncomingMessage } from 'node:http';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { answerOnce } from './cache.ts';
 import { checkJudge, checkRelease } from './evals.ts';
 import { refreshIndex } from './indexer.ts';
@@ -34,6 +35,9 @@ function indexReady() {
   return index;
 }
 
+/** Человек ждёт индекс не дольше срока. Не дождался — поиск возьмёт то, что в индексе есть, а упадёт и он — ответит сотрудник. */
+const indexInTime = () => Promise.race([indexReady(), sleep(settings.timeoutMs, undefined, { ref: false })]).catch((error) => console.error('Индекс не готов:', error.message));
+
 const queryOf = (request: IncomingMessage) => new URL(request.url!, 'http://klyuch').searchParams;
 
 type Handler = (request: IncomingMessage) => Promise<unknown>;
@@ -41,7 +45,7 @@ type Handler = (request: IncomingMessage) => Promise<unknown>;
 const routes: Record<string, Handler> = {
   'GET /health': async () => ({ ok: true }),
   'POST /ask': async (request) => {
-    await indexReady();
+    await indexInTime();
     const { question } = await readBody(request);
     return answerOnce(question, userOf(request));
   },

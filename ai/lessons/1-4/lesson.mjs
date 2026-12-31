@@ -33,7 +33,9 @@ async function probeSearch(world) {
     }
     if (!annotations?.readOnlyHint) return ["Ассистент прочитал описание search_flats и не нашёл пометки «только читает».", "Осторожный ассистент будет спрашивать у человека разрешение на каждый поиск. Пометка — это annotations: { readOnlyHint: true }."];
     const all = flatsOf(world);
-    for (const args of [{ rooms: 2, maxPrice: 40_000 }, { rooms: 4 }]) {
+    // Плата самой дешёвой двушки: подходят одна-две квартиры, и первые десять подряд уже не сойдут за верный ответ.
+    const cheapest = Math.min(...all.filter(({ rooms }) => rooms === 2).map(({ price }) => price));
+    for (const args of [{ rooms: 2, maxPrice: 40_000 }, { rooms: 2, maxPrice: cheapest }, { rooms: 4 }]) {
       const { text, isError } = await client.call("search_flats", args);
       const about = `Ассистент вызвал search_flats ${JSON.stringify(args)}.`;
       if (isError) return [about, `В ответ пришла ошибка: ${short(text)}`];
@@ -76,7 +78,7 @@ async function probeContract(world) {
   const contracts = JSON.parse(readFileSync(`${world.dir}/contracts.json`, "utf8"));
   world.write({ "contracts.json": JSON.stringify(contracts.filter(({ tenant }) => tenant !== "nina")) });
   const { text = "" } = await as(world, "key-nina", (client) => client.call("my_contract", needed(client, "my_contract", "nina")));
-  if (!/договор/i.test(text) || !/нет|не наш|не найд/i.test(text)) return ["Нина вошла на сайт, но договора у неё пока нет.", `Ассистент должен узнать, что договора нет, а пришло: ${text ? short(text) : "ничего"}`];
+  if (!/договор/i.test(text) || !/нет|не (наш|найд|оформ|заключ|подпис)/i.test(text)) return ["Нина вошла на сайт, но договора у неё пока нет.", `Ассистент должен узнать, что договора нет, а пришло: ${text ? short(text) : "ничего"}`];
   return [];
 }
 
@@ -129,7 +131,9 @@ async function probeOutput(world) {
       const wanted = Math.min(total, 10);
       if (shown !== wanted) return [about, `В ответе их ${shown}, а должно быть ${wanted}.`];
       const tail = text.split("\n").filter((line) => !line.startsWith("№")).join(" ");
-      if (total > 10 && !new RegExp(`(?<!\\d)(${total - 10}|${total})(?!\\d)`).test(tail)) return [about, `Показаны первые десять, но не сказано, сколько осталось. После списка стоит: «${tail}».`, "Ассистент решит, что квартир всего десять."];
+      const says = (number) => new RegExp(`(?<!\\d)${number}(?!\\d)`).test(tail);
+      if (total > 10 && !says(total - 10) && says(total) && /ещ[её]|остал/i.test(tail)) return [about, `Показаны десять, осталось ${total - 10}, а после списка стоит: «${tail}».`];
+      if (total > 10 && !says(total - 10) && !says(total)) return [about, `Показаны первые десять, но не сказано, сколько осталось. После списка стоит: «${tail}».`, "Ассистент решит, что квартир всего десять."];
       if (total <= 10 && /\d/.test(tail)) return [about, `Показаны все, а после списка стоит: «${tail}».`];
     }
     const refused = await as(world, null, (guest) => guest.call("my_contract"));
@@ -229,6 +233,7 @@ export default {
         swap(["    return await run();", "    const result = await run();\n    return result;"], ["console.error(error)", "console.error('Инструмент упал:', error)"]),
       ],
       wrong: [
+        swap(["`И ещё ${rest}.", "`И ещё ${flats.length}."]),
         swap(["  if (rest > 0) rows.push(`И ещё ${rest}. Уточните цену, чтобы список стал короче.`);\n", ""]),
         swap(["if (rest > 0) ", ""]),
         swap(["return await run()", "return run()"]),

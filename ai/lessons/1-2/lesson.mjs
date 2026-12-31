@@ -246,5 +246,16 @@ export default {
         return body?.human ? [] : [`Пришло: ${JSON.stringify(body)}`];
       },
     },
+    {
+      name: "модель векторов молчит с самого запуска — человек всё равно получает ответ",
+      env: { MODEL_TIMEOUT_MS: 1000 },
+      start: false,
+      async probe(world) {
+        world.fake.embedHangs = true;
+        await world.start();
+        const { body } = await world.post("/ask", { question: "Когда вернут залог?" });
+        return body?.human ? [] : [`Пришло: ${JSON.stringify(body)}`];
+      },
+    },
   ],
 };

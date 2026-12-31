@@ -40,9 +40,9 @@ export default {
   tasks: [
     {
       file: "quotes.ts",
-      probe: (world) => {
+      probe: async (world) => {
         const at = (more) => (sections) => ({ section: placeOf(sections, RULE), quote: RULE, answer: "Деньги вернут после осмотра квартиры.", ...(typeof more === "function" ? more(sections) : more) });
-        return passes(world, [
+        const problem = await passes(world, [
           ["верная цитата из верного раздела", at({}), true],
           ["та же цитата, но с переносом строки и двойным пробелом", at({ quote: RULE.replace("квартиры ", "квартиры\n").replace("5 рабочих", "5  рабочих") }), true],
           ["та же цитата, но с маленькой буквы", at({ quote: RULE.replace("После", "после") }), true],
@@ -56,6 +56,12 @@ export default {
           ["вместо цитаты слово «деньги» и двадцать пробелов", at({ quote: `деньги${" ".repeat(20)}` }), false],
           ["номер раздела — ноль, а цитата взята из последнего", (sections) => ({ section: 0, quote: sections.at(-1).slice(0, 60), answer: "Да." }), false],
         ]);
+        if (problem.length > 0) return problem;
+        // Ноль спрашиваем и у самой функции: в готовом уроке на таком разделе споткнётся соседняя проверка чисел и прикроет ошибку.
+        const { quoteIsReal } = await world.module("quotes.ts");
+        const last = "Возврат залога. Деньги придут на карту после осмотра квартиры.";
+        if (quoteIsReal({ section: 0, quote: last, answer: "Да." }, ["Другой раздел, про животных.", last])) return ["Модель назвала раздел 0, такого нет: счёт идёт с единицы.", "quoteIsReal взяла вместо него последний раздел и ответила true."];
+        return [];
       },
       right: [
         swap(["  const source = sections[section - 1];\n  if (!source || flat(quote).length < 20) return false;\n  return flat(source).includes(flat(quote));", "  return flat(quote).length >= 20 && flat(sections[section - 1] ?? '').includes(flat(quote));"]),
