@@ -1,7 +1,15 @@
 # Кем быть этой машине. Сначала адреса и дороги, потом программа.
 set -e
-ROAD=${ROAD:-10.91.7}; ROAD6=${ROAD6:-7}
 quiet() { env -u LD_PRELOAD "$@"; }
+# Своя сеть внутри сети Docker. Адреса здесь учебные, их же берут соседние стенды, и тогда Docker выбрасывает чужие пакеты: так
+# однажды пропал час съёмки. Внутри туннеля он видит только служебные адреса.
+UNDER=${ROAD:-10.91.7}; ROAD=10.99.0
+declare -A HOST=([names]=53 [resolvers]=54 [old]=10 [files]=20 [site]=30 [guests]=100 [office]=101 [phone]=102)
+quiet ip link add road type vxlan id 7 dstport 4789 dev eth0 local $UNDER.${HOST[$1]}
+for one in "${!HOST[@]}"; do [ "$one" = "$1" ] || quiet bridge fdb append 00:00:00:00:00:00 dev road dst $UNDER.${HOST[$one]}; done
+quiet ip addr add $ROAD.${HOST[$1]}/24 dev road
+quiet ip -6 addr add fd99::${HOST[$1]}/64 dev road nodad
+quiet ip link set road up
 own() { quiet ip addr add "$1" dev lo; }
 road() { quiet ip route replace "$1" via "$2"; }
 all_roads() {
@@ -14,10 +22,10 @@ all_roads() {
   [ "$1" = guests ] || { road 192.0.2.0/25 $ROAD.100; road 198.51.100.0/24 $ROAD.100; }
   # Длинные адреса есть у двух новых машин, у части гостей и у телефона. В офисе их нет.
   case "$1" in files | site | guests | phone)
-    [ "$1" = files ] || road 2001:db8:20::20/128 fd91:$ROAD6::20
-    [ "$1" = site ] || road 2001:db8:2::2/128 fd91:$ROAD6::30
-    [ "$1" = phone ] || road 2001:db8:5000:ffff::/64 fd91:$ROAD6::102
-    [ "$1" = guests ] || road 2001:db8:4000::/34 fd91:$ROAD6::100 ;;
+    [ "$1" = files ] || road 2001:db8:20::20/128 fd99::20
+    [ "$1" = site ] || road 2001:db8:2::2/128 fd99::30
+    [ "$1" = phone ] || road 2001:db8:5000:ffff::/64 fd99::102
+    [ "$1" = guests ] || road 2001:db8:4000::/34 fd99::100 ;;
   esac
 }
 all_roads "$1"
@@ -34,7 +42,8 @@ case "$1" in
     for n in 129 130 131 132 133; do
       own 192.0.2.$n/32
       sed "s/@IP@/192.0.2.$n/" /stand/unbound.conf > /tmp/$n.conf
-      unbound -d -p -c /tmp/$n.conf &
+      # Перезапустили — память пустая, и её час начинается заново. Так у посредников она кончается не разом.
+      (while :; do unbound -d -p -c /tmp/$n.conf || true; done) &
     done
     wait ;;
   old | files | site)
@@ -56,7 +65,7 @@ case "$1" in
     exec sleep infinity ;;
   phone)
     own 2001:db8:5000:ffff::7/128
-    quiet ip route replace 2001:db8:20::20/128 via fd91:$ROAD6::20 src 2001:db8:5000:ffff::7
+    quiet ip route replace 2001:db8:20::20/128 via fd99::20 src 2001:db8:5000:ffff::7
     echo 'nameserver 192.0.2.132' > /etc/resolv.conf
     exec sleep infinity ;;
 esac
