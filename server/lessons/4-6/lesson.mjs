@@ -10,6 +10,8 @@ const FLAT = 8;
 const HOST = 2;
 const THIEF_FLAT = 32;
 const THIEF = 132;
+/** Ещё одна запись того же вора: по базе она с квартирой 32 никак не связана. */
+const THIEF_AGAIN = 133;
 const rub = (rubles) => `${String(Math.round(rubles)).replace(/\B(?=(\d{3})+$)/g, " ")} ₽`;
 
 const enterAs = (id) => insider(id, address(1000 + id));
@@ -25,16 +27,17 @@ async function inviteFrom(inviter, friend) {
 const book = (browser, flatId, invite) => browser.post("/bookings", { flatId, day: "2032-08-14", ...(invite && { invite }) }, { timeout: 9000 });
 const bonusOf = async (browser) => (await browser.get("/me")).body?.bonus ?? 0;
 
-/** Хозяин зовёт «друга», друг живёт у него же. Возвращает, сколько вор заработал, и как это вышло. */
-async function circle(host, friendId, price) {
+/** Вор зовёт «друга», друг живёт у вора же. inviter — с какой своей записи он зовёт. Возвращает, сколько вор заработал, и как это вышло. */
+async function circle(host, friendId, price, inviter = THIEF) {
   await setPrice(THIEF_FLAT, price);
   const friend = await enterAs(friendId);
-  const before = await bonusOf(host);
-  const trip = await book(friend, THIEF_FLAT, await inviteFrom(THIEF, friendId));
+  const caller = inviter === THIEF ? host : await enterAs(inviter);
+  const before = await bonusOf(caller);
+  const trip = await book(friend, THIEF_FLAT, await inviteFrom(inviter, friendId));
   if (!passed(trip)) return { trouble: `  Друг бронирует квартиру за ${rub(price)} по приглашению, а сервер отвечает ${said(trip)}.` };
   const end = await host.post(`/bookings/${trip.body.id}/finish`);
   if (!passed(end)) return { trouble: `  Гость уехал, хозяин это отмечает, а сервер отвечает ${said(end)}.` };
-  const bonus = (await bonusOf(host)) - before;
+  const bonus = (await bonusOf(caller)) - before;
   return { paid: trip.body.paid, toHost: end.body.toHost, bonus, profit: end.body.toHost + bonus - trip.body.paid };
 }
 
@@ -74,6 +77,12 @@ export default {
           if (trouble) return [trouble];
           if (profit > 0.5) return [`  Вор позвал сам себя и сдал себе квартиру за ${rub(price)}. Заплатил ${rub(paid)}, хозяином получил ${rub(toHost)}, бонус ${rub(bonus)}. Остался в плюсе на ${rub(profit)}.`];
         }
+        // Звать самого себя запретили — вор зовёт с третьей записи. Записи разные, а карман один.
+        for (const [i, price] of [500, 3000, 12000, 19999].entries()) {
+          const { trouble, paid, toHost, bonus, profit } = await circle(thief, 170 + i, price, THIEF_AGAIN);
+          if (trouble) return [trouble];
+          if (profit > 0.5) return [`  У вора три записи: одна сдаёт квартиру за ${rub(price)}, вторая позвала, третья приехала. Заплатил ${rub(paid)}, хозяином получил ${rub(toHost)}, бонус ${rub(bonus)}. Остался в плюсе на ${rub(profit)}.`];
+        }
 
         // Забронировал со скидкой и передумал.
         await setPrice(FLAT, 20000);
@@ -105,6 +114,8 @@ export default {
         swap(["  return { friend: each, inviter: each };", "  return { friend: each, inviter: GIFT };"]),
         // Запретили звать того, кто живёт в твоей же квартире, а вор завёл третью запись: здесь — порог по цене в 10 000.
         swap(["  const each = Math.min(GIFT, Math.floor(price * COMMISSION / 100 / 2));", "  const each = price >= 10000 ? GIFT : 0;"]),
+        // Запретили звать на свою же квартиру, а подарки оставили щедрыми: вор зовёт с третьей записи.
+        swap(["  const each = Math.min(GIFT, Math.floor(price * COMMISSION / 100 / 2));", "  const each = Math.min(GIFT, price);"], ["  const invite = wish.invite && await new InvitesTable(tx).find(wish.invite);", "  const found = wish.invite && await new InvitesTable(tx).find(wish.invite);\n  const invite = found && found.person_id !== flat.owner_id ? found : undefined;"]),
         // Бонус забыли начислить вовсе.
         swap(["  if (booking.inviter_id) await new PeopleTable(tx).addBonus(booking.inviter_id, booking.bonus);\n", ""]),
       ],
