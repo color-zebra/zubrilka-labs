@@ -112,7 +112,7 @@ export default {
         swap(["  const each = Math.min(GIFT, Math.floor(price * COMMISSION / 100 / 2));", "  const each = 0;"]),
         // Срезали только подарок другу.
         swap(["  return { friend: each, inviter: each };", "  return { friend: each, inviter: GIFT };"]),
-        // Запретили звать того, кто живёт в твоей же квартире, а вор завёл третью запись: здесь — порог по цене в 10 000.
+        // Порог по цене: с 10 000 ₽ дарят полностью, а комиссии на два подарка ещё не хватает.
         swap(["  const each = Math.min(GIFT, Math.floor(price * COMMISSION / 100 / 2));", "  const each = price >= 10000 ? GIFT : 0;"]),
         // Запретили звать на свою же квартиру, а подарки оставили щедрыми: вор зовёт с третьей записи.
         swap(["  const each = Math.min(GIFT, Math.floor(price * COMMISSION / 100 / 2));", "  const each = Math.min(GIFT, price);"], ["  const invite = wish.invite && await new InvitesTable(tx).find(wish.invite);", "  const found = wish.invite && await new InvitesTable(tx).find(wish.invite);\n  const invite = found && found.person_id !== flat.owner_id ? found : undefined;"]),
