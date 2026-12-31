@@ -24,13 +24,14 @@ async function probeSearch(world) {
   return as(world, null, async (client) => {
     const missing = has(client, "search_flats");
     if (missing) return missing;
-    const { description = "", inputSchema } = client.tools.find(({ name }) => name === "search_flats");
+    const { description = "", inputSchema, annotations } = client.tools.find(({ name }) => name === "search_flats");
     if (description.trim().length < 20) return `Описание инструмента: «${description}». По нему ассистент решает, когда звать инструмент, а из этого он ничего не поймёт.`;
     const fields = inputSchema.properties ?? {};
     for (const name of ["rooms", "maxPrice"]) {
       if (!fields[name]) return `В схеме нет поля ${name}. Есть: ${Object.keys(fields).join(", ") || "ничего"}.`;
       if (!fields[name].description) return `У поля ${name} нет описания. Ассистент видит только его имя.`;
     }
+    if (!annotations?.readOnlyHint) return ["Ассистент прочитал описание search_flats и не нашёл пометки «только читает».", "Осторожный ассистент будет спрашивать у человека разрешение на каждый поиск. Пометка — это annotations: { readOnlyHint: true }."];
     const all = flatsOf(world);
     for (const args of [{ rooms: 2, maxPrice: 40_000 }, { rooms: 4 }]) {
       const { text, isError } = await client.call("search_flats", args);
@@ -42,7 +43,7 @@ async function probeSearch(world) {
       if (alien) return [about, `В ответе есть квартира № ${alien}, она не подходит: ${JSON.stringify(all.find(({ id }) => id === alien))}`];
       if (shown.length < Math.min(fit.length, 5)) return [about, `Подходит квартир: ${fit.length}, а в ответе их ${shown.length}. Ответ: ${short(text)}`];
     }
-    for (const args of [{ rooms: "две" }, { rooms: 0 }, { rooms: 2.5 }, { rooms: 100 }, { rooms: 2, maxPrice: -5 }, {}]) {
+    for (const args of [{ rooms: "две" }, { rooms: 0 }, { rooms: 2.5 }, { rooms: 5 }, { rooms: 2, maxPrice: -5 }, { rooms: 2, maxPrice: 0 }, {}]) {
       const { text, isError } = await client.call("search_flats", args);
       if (!isError) return [`Ассистент вызвал search_flats ${JSON.stringify(args)}, такого поиска быть не может.`, `Сервер не отказал, а ответил: ${short(text)}`];
     }
@@ -72,6 +73,10 @@ async function probeContract(world) {
     if (!isError) return [about, `Ответ пришёл без признака ошибки: ${short(text)}`, "Ассистент решит, что это и есть данные. Для отказа есть refuse."];
     if (!/во[йш]|вход|ключ|жилец|жильц|авториз/i.test(text)) return [about, `Отказ пришёл такой: «${short(text)}».`, "Из него не понять, что нужно войти на сайт. Ассистент не сможет подсказать это человеку."];
   }
+  const contracts = JSON.parse(readFileSync(`${world.dir}/contracts.json`, "utf8"));
+  world.write({ "contracts.json": JSON.stringify(contracts.filter(({ tenant }) => tenant !== "nina")) });
+  const { text = "" } = await as(world, "key-nina", (client) => client.call("my_contract", needed(client, "my_contract", "nina")));
+  if (!/договор/i.test(text) || !/нет|не наш|не найд/i.test(text)) return ["Нина вошла на сайт, но договора у неё пока нет.", `Ассистент должен узнать, что договора нет, а пришло: ${text ? short(text) : "ничего"}`];
   return [];
 }
 
@@ -163,12 +168,15 @@ export default {
       file: "tool-search.ts",
       probe: probeSearch,
       right: [
-        swap(["(wish) => safely(() => say(listOf(findFlats(wish)))));", "async ({ rooms, maxPrice }) => safely(async () => {\n    const flats = findFlats({ rooms, maxPrice });\n    return say(listOf(flats));\n  }));"], [".max(4)", ".max(5)"]),
+        swap(["(wish) => safely(() => say(listOf(findFlats(wish)))));", "async ({ rooms, maxPrice }) => safely(async () => {\n    const flats = findFlats({ rooms, maxPrice });\n    return say(listOf(flats));\n  }));"]),
         swap([".number().int().min(1).max(4)", ".union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)])"]),
       ],
       wrong: [
         swap([".int().min(1).max(4)", ""]),
         swap([".max(4)", ""]),
+        swap([".max(4)", ".max(5)"]),
+        swap([".positive()", ".min(0)"]),
+        swap(["    annotations: { readOnlyHint: true },\n", ""]),
         swap([".int().positive()", ""]),
         swap(["z.number().int().min(1).max(4)", "z.string()"], ["findFlats(wish)", "findFlats({ ...wish, rooms: Number(wish.rooms) })"]),
         swap(["Ищет свободные квартиры сервиса аренды «Ключ». Показывает адрес, площадь, плату и можно ли с животными.", ""]),
@@ -189,6 +197,7 @@ export default {
         WITH_ARGUMENT(""),
         swap([GUEST_LINE, ""]),
         swap(["return refuse('Договор", "return say('Договор"]),
+        swap(["contractOf(user.id) ?? 'Договора нет.'", "contractOf(user.id)!"]),
         swap(["Договор видит только жилец. Нужно войти в «Ключ».", "Ошибка."]),
         (solution) => swap(["inputSchema: z.object({ tenant: z.string() })", "inputSchema: z.object({ tenant: z.string().optional() })"], ["contractOf(tenant)", "contractOf(tenant ?? user.id)"])(WITH_ARGUMENT(GUEST_LINE)(solution)),
       ],
