@@ -1,0 +1,4 @@
+# Версия, которая работала вчера. Записана в файле, поэтому завтра утром останется она же.
+manifests/price.yaml
+-          image: registry.tours.example/price:3.2.0
++          image: registry.tours.example/price:3.1.0

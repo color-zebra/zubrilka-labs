@@ -1,0 +1,7 @@
+# Копия уходит не сразу: три секунды дослуживает, пока о её уходе узнаёт вход.
+manifests/site.yaml
+             failureThreshold: 5
++          lifecycle:
++            preStop:
++              sleep:
++                seconds: 3

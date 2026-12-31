@@ -1,8 +1,8 @@
 // Команда лаборатории: lab <команда> [урок] [задание], на ноутбуке дежурного.
 import { checkTask, demandLesson, lessons, loadLesson, prepare, readSolution } from "./check.mjs";
-import { doctor, morning, settle } from "./cluster.mjs";
+import { deploy, doctor, morning, settle } from "./cluster.mjs";
 import { layOut } from "./folder.mjs";
-import { Stop } from "./world.mjs";
+import { LAB, Stop } from "./world.mjs";
 
 const HELP = `Команды лаборатории:
 
@@ -26,11 +26,15 @@ function getTask({ tasks }, value) {
 
 async function start(lesson) {
   await doctor();
-  const { title, ready, calm = 3000 } = await loadLesson(lesson);
+  const { title, ready, calm = 3000, yesterday } = await loadLesson(lesson);
   const kept = layOut(lesson);
   if (kept) console.log(`Прежние файлы лежат в ~/tours/${kept}.`);
   console.log("Возвращаю кластер к началу урока…");
-  await morning();
+  if (yesterday) {
+    // Вчера всё работало: поверх здорового состояния ложится сегодняшняя выкатка.
+    await morning({ folder: `${LAB}/healthy`, wait: "60s" });
+    await deploy();
+  } else await morning();
   await settle(calm);
   console.log(`Урок ${lesson} «${title}» готов.${ready ? `\n${ready}` : ""}`);
 }

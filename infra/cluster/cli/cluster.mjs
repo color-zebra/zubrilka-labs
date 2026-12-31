@@ -50,16 +50,16 @@ export async function base(command) {
 }
 
 /** Утро: всё, что заведено в кластере, исчезает, и CI выкатывает то, что лежит в папке. */
-export async function morning({ wait = "3s" } = {}) {
+export async function morning({ wait, folder } = {}) {
   await kubectl(["delete", "namespace", "tours", "--ignore-not-found"], { limit: 90 });
   const { code, err } = await kubectl(["create", "namespace", "tours"]);
   if (code !== 0) throw new Error(`Не получилось подготовить кластер: ${err}`);
   await base("clear");
-  return deploy({ wait });
+  return deploy({ wait, folder });
 }
 
-export async function deploy({ wait = "3s" } = {}) {
-  const { code, out, err } = await run("bash", [`${TOURS}/deploy.sh`], { env: { WAIT: wait }, limit: 300 });
+export async function deploy({ wait = "3s", folder = TOURS } = {}) {
+  const { code, out, err } = await run("bash", [`${folder}/deploy.sh`], { env: { WAIT: wait }, limit: 300 });
   // Выкатка, которая дождалась не всех копий, — ещё не ошибка файлов: что из неё вышло, увидит гость.
   const broken = code !== 0 && !/timed out waiting|exceeded its progress deadline/.test(err);
   return { code, out, err, broken };
@@ -74,4 +74,21 @@ export async function settle(limit = 20_000) {
   // Вход узнаёт о новых адресах чуть позже, чем копии становятся готовы.
   await until(async () => (await visit("/")).status === 200, 3000);
   await sleep(500);
+}
+
+/** Поток гостей: rate запросов в секунду, пока идёт работа. Возвращает все ответы. */
+export async function crowd(path, rate, work) {
+  const answers = [];
+  const going = new Set();
+  const timer = setInterval(() => {
+    const call = visit(path, { wait: 10_000 }).then((answer) => { answers.push({ ...answer, at: Date.now() }); going.delete(call); });
+    going.add(call);
+  }, 1000 / rate);
+  try {
+    await work(answers);
+  } finally {
+    clearInterval(timer);
+    await Promise.all(going);
+  }
+  return answers;
 }
