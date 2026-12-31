@@ -53,14 +53,19 @@ export default {
         const poor = await goPay(2, 2);
         await settle(poor.serviceId, "failed");
         await until(async () => (await paymentOf(poor.id)).status === "failed", 3000);
-        const second = await finishes(poor.booking, await pressPay(poor.booking), "Банк отказал, гость нажал «Оплатить» ещё раз");
+        const retried = await pressPay(poor.booking);
+        if (ok(retried) && pageOf(retried) === poor.serviceId) return ["  Банк отказал, гость нажал «Оплатить» ещё раз, а открылась страница прежнего платежа. На ней написано «Банк отказал», и заплатить нечем. Для сервиса это та же самая просьба."];
+        const second = await finishes(poor.booking, retried, "Банк отказал, гость нажал «Оплатить» ещё раз");
         if (second) return [second];
 
         // Две вкладки в один миг.
         const twins = await book(3, 3);
         const before = await count();
         await atOnce("LOCK TABLE payments IN ACCESS EXCLUSIVE MODE", [() => pressPay(twins), () => pressPay(twins)]);
-        if ((await count()) - before > 1) return [`  Гость нажал «Оплатить» в двух вкладках в один миг, и сервис завёл ${payments((await count()) - before)}. Обе просьбы посмотрели, что платежа ещё нет, и обе завели свой.`];
+        const [{ mine }] = await query("SELECT count(*)::integer AS mine FROM payments WHERE booking_id = $1", [twins.id]);
+        if ((await count()) - before > 1) return [mine === 1
+          ? `  Гость нажал «Оплатить» в двух вкладках в один миг. У нас платёж один, а сервис завёл ${payments((await count()) - before)}: он не узнал во второй просьбе первую.`
+          : `  Гость нажал «Оплатить» в двух вкладках в один миг, и сервис завёл ${payments((await count()) - before)}. Обе просьбы посмотрели, что платежа ещё нет, и обе завели свой.`];
 
         // Сообщение раньше ответа, а ответа не дождались.
         await service("set", { mode: "раньше", delay: 3000 });
@@ -80,7 +85,7 @@ export default {
         await pressPay(lost);
         await service("set", { mode: "отвечает" });
         const retry = await pressPay(lost);
-        if ((await count()) - known > 1) return [`  Сервис завёл платёж, а его ответ потерялся. Гость нажал «Оплатить» ещё раз, и сервис завёл второй. Он не понял, что это та же просьба.`];
+        if ((await count()) - known > 1) return [`  Сервис завёл платёж, а его ответ потерялся. Гость нажал «Оплатить» ещё раз, и сервис завёл второй: он не понял, что просьба та же самая.`];
         const reached = await finishes(lost, retry, "Ответ сервиса потерялся, гость нажал «Оплатить» ещё раз");
         if (reached) return [reached];
 
@@ -138,9 +143,9 @@ export default {
           if (slow.some((reply) => !ok(reply) || reply.ms > 1000)) break;
         }
         const late = slow.find((reply) => !ok(reply) || reply.ms > 1000);
-        if (late) return [`  Почта молчит, а гости платят. На сообщение об оплате сервер ${ok(late) ? `ответил через ${(late.ms / 1000).toFixed(1).replace(".", ",")} с` : `отвечает: ${said(late)}`}. Ждали 200 быстрее секунды: иначе сервис решит, что сообщение не дошло, и пришлёт его снова.`];
+        if (late) return [`  Почта молчит, а гости платят. На сообщение об оплате сервер ${ok(late) ? `ответил через ${(late.ms / 1000).toFixed(1).replace(".", ",")} с` : late.status ? `отвечает ${said(late)}` : "так и не ответил"}. Ждали 200 быстрее секунды: иначе сервис решит, что сообщение не дошло, и пришлёт его снова.`];
         const waiting = async () => (await query("SELECT count(*)::integer AS n FROM bookings WHERE id = ANY($1) AND status <> 'confirmed'", [crowd.map(({ booking }) => booking.id)]))[0].n;
-        if (!(await until(async () => (await waiting()) === 0, 12_000, 100))) return [`  Почта молчит. Пришло сто сообщений об оплате, на каждое сервер ответил 200. Прошло двенадцать секунд, а броней без подтверждения ещё ${await waiting()}. Что-то одно держит все остальные: письмо, которое не уходит, или сообщение, которое разбирают снова и снова.`];
+        if (!(await until(async () => (await waiting()) === 0, 12_000, 100))) return [`  Почта молчит. Пришло сто сообщений об оплате, на каждое сервер ответил 200. Прошло двенадцать секунд, а оплаты всё ещё ждут броней: ${await waiting()}. Что-то одно держит все остальные: письмо, которое не уходит, или сообщение, которое разбирают снова и снова.`];
         await setMail({ mode: "отвечает" });
 
         // Базе не до нас: запись не удалась, значит, и отвечать «принято» нельзя.
@@ -156,7 +161,7 @@ export default {
         await query(`CREATE FUNCTION lab_slow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(20); RETURN NEW; END $$;
           CREATE TRIGGER lab_slow BEFORE UPDATE ON bookings FOR EACH ROW EXECUTE FUNCTION lab_slow();`);
         const heavy = await tell(eventAbout(stuck), { timeout: 3000 });
-        if (!ok(heavy) || heavy.ms > 1000) return [`  База занята бронями и отвечает медленно. На сообщение об оплате сервер ${ok(heavy) ? "ответил позже чем через секунду" : `отвечает: ${said(heavy)}`}. Чтобы ответить, хватит одной записи: само дело подождёт.`];
+        if (!ok(heavy) || heavy.ms > 1000) return [`  База занята бронями и отвечает медленно. На сообщение об оплате сервер ${ok(heavy) ? "ответил позже чем через секунду" : heavy.status ? `отвечает ${said(heavy)}` : "так и не ответил"}. Чтобы ответить, хватит одной записи: само дело подождёт.`];
         await until(async () => (await query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'worker' AND wait_event = 'PgSleep'")).length > 0, 5000, 30);
         await killWorkers();
         await query("DROP TRIGGER lab_slow ON bookings");

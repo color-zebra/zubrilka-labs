@@ -35,6 +35,7 @@ export default {
         await sleep(500);
         const { letters } = await postOffice();
         const rows = await query("SELECT b.id, g.email FROM bookings b JOIN guests g ON g.id = b.guest_id WHERE b.id = ANY($1)", [crowd.map(({ booking }) => booking.id)]);
+        if (!letters.length) return ["  Подтвердили сорок броней. Почта работает, а писем ушло 0."];
         for (const { id, email } of rows) {
           const mine = letters.filter(({ subject }) => subject === `Бронь ${id} подтверждена`);
           if (mine.length !== 1) return [`  Подтвердили сорок броней: у каждого из двадцати гостей их по две. О брони ${id} ушло писем: ${mine.length}. Ждали одно.`];
@@ -197,7 +198,7 @@ export default {
         await until(async () => (await callsTo(7)) > 0, 3000);
         await sleep(2500);
         const tries = await callsTo(7);
-        if (tries > 1) return [`  Почта ответила: такого ящика нет. А сервер отправил туда письмо ещё раз, всего ${tries}. Кто раз за разом пишет на несуществующие адреса, похож на того, кто купил чужую базу.`];
+        if (tries > 1) return [`  Почта ответила: такого ящика нет. А сервер пишет туда снова и снова, уже ${tries} раз. Кто раз за разом пишет на несуществующие адреса, похож на того, кто купил чужую базу.`];
         const lost = await goPay(7, 7);
         await settle(lost.serviceId);
         if (!(await bookingTurns(lost.booking.id, "confirmed"))) return ["  У гостя неверный адрес почты, и из-за этого не подтверждается бронь, за которую он заплатил."];

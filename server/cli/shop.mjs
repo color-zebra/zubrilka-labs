@@ -26,13 +26,15 @@ export const as = (guest) => ({ headers: { "x-guest": String(guest) } });
 /** «200», «409 «Такой квартиры нет»», «ответа нет: вышел срок». */
 export const said = ({ status, body, error }) =>
   status === 0 ? `ответа нет: ${error}` : `${status}${body?.title ?? body?.message ? ` «${body.title ?? body.message}»` : ""}`;
+/** Подробности ошибки 500 сервер пишет только в журнал. */
+export const journal = ({ status }) => (status >= 500 ? " Причина — в журнале: docker compose logs server." : "");
 export const ok = ({ status }) => status >= 200 && status < 300;
 export const money = (kopecks) => `${(kopecks / 100).toLocaleString("ru-RU", { minimumFractionDigits: kopecks % 100 ? 2 : 0, maximumFractionDigits: 2 })} ₽`;
 
 /** Гость бронирует: по умолчанию три ночи с 4 июля. */
 export async function book(guest, flatId, { day = "2033-07-04", nights = 3 } = {}) {
   const reply = await post("/bookings", { flatId, day, nights }, as(guest));
-  if (!ok(reply)) throw new Stop(`Гость ${guest} бронирует квартиру ${flatId}, а сервер отвечает ${said(reply)}.`);
+  if (!ok(reply)) throw new Stop(`Гость ${guest} бронирует квартиру ${flatId}, а сервер отвечает ${said(reply)}.${journal(reply)}`);
   return { ...reply.body, guest };
 }
 
@@ -44,7 +46,7 @@ export const pressPay = (booking, { amount = booking.total, ...options } = {}) =
 export async function goPay(guest, flatId, options) {
   const booking = await book(guest, flatId, options);
   const reply = await pressPay(booking);
-  if (!ok(reply)) throw new Stop(`Гость ${guest} нажимает «Оплатить», а сервер отвечает ${said(reply)}.`);
+  if (!ok(reply)) throw new Stop(`Гость ${guest} нажимает «Оплатить», а сервер отвечает ${said(reply)}.${journal(reply)}`);
   return { booking, id: reply.body.payment, serviceId: reply.body.page.split("/").at(-1) };
 }
 

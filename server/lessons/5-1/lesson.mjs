@@ -9,7 +9,7 @@ import { swap } from "../swap.mjs";
 /** Замечание, если бронь не такая, как ждали. */
 async function bookingIs(id, wanted, story) {
   const { status } = await bookingOf(id);
-  return status === wanted ? null : `  ${story} Бронь ${BOOKING[status]}, а должна быть ${BOOKING[wanted]}.`;
+  return status === wanted ? null : `  ${story} Бронь «${BOOKING[status]}», а ждали «${BOOKING[wanted]}».`;
 }
 
 export default {
@@ -85,7 +85,7 @@ export default {
         await settle(honest.serviceId, "succeeded", true);
         if (!(await bookingTurns(honest.booking.id, "confirmed"))) {
           const { tries } = (await serviceBook()).messages[0] ?? { tries: [] };
-          return [`  Сервис прислал настоящее сообщение, с русскими буквами и пробелом после скобки, и получил ответ ${tries[0]?.status || "«не дождался»"}. Ждали 200. Подпись считают по телу, как оно пришло.`];
+          return [`  Сервис прислал настоящее сообщение, с русскими буквами и пробелом после скобки, и получил ответ ${tries[0]?.status || "«не дождался»"}. Ждали 200. Подписывают время, точку и тело ровно в том виде, в каком оно пришло.`];
         }
 
         const target = await goPay(2, 2);

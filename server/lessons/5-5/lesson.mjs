@@ -138,7 +138,12 @@ export default {
         const answers = await Promise.all(links.map(async ({ id, url }, i) => (await upload(url, picture(marks[i]))) === 200 && ready(id)));
         const refused = answers.find((reply) => !reply || !ok(reply));
         if (refused !== undefined) return [`  Хозяин загрузил десять фото, а на «готово» сервер отвечает ${refused ? said(refused) : "отказом хранилища"}.`];
-        if (!(await count(1, 10))) return [`  Хозяин загрузил десять фото. Прошло шесть секунд, а гости видят ${(await shown(1)).length}.`];
+        if (!(await count(1, 10))) {
+          const [{ gone }] = await query("SELECT count(*)::integer AS gone FROM photos WHERE flat_id = 1 AND status = 'gone'");
+          return [gone === 10
+            ? "  Хозяин загрузил десять настоящих фото, а гости не видят ни одного. У всех десяти отметка gone: проверка решила, что это не картинки."
+            : `  Хозяин загрузил десять фото. Прошло шесть секунд, а гости видят ${(await shown(1)).length}.`];
+        }
         const seen = (await Promise.all((await shown(1)).map(({ address }) => open(address)))).map(markOf).join("");
         if (seen !== marks.join("")) return [`  Хозяин загрузил фото в порядке ${marks.join("")}, а гости видят ${seen}.`];
 
@@ -146,7 +151,7 @@ export default {
         const broken = (await wantLink(2, about(picture("x")))).body;
         const lie = await ready(broken.id);
         await sleep(1200);
-        if ((await shown(2)).length) return ["  Загрузка оборвалась, а страница всё равно сказала «готово». Гости видят серый квадрат: в хранилище этого файла нет."];
+        if ((await shown(2)).length) return ["  Загрузка оборвалась, а страница всё равно сказала «готово». Гости видят пустой квадрат: в хранилище этого файла нет."];
         if (ok(lie)) return ["  Загрузка оборвалась, а страница сказала «готово», и сервер ответил «хорошо». Хозяин уйдёт в уверенности, что фото на месте. Ждали отказ: «не загрузилось, попробуйте ещё раз»."];
         if (lie.status >= 500) return [`  Файла в хранилище нет, а сервер отвечает ${said(lie)}. Ждали понятный отказ.`];
         // Со второй попытки загрузилось.
@@ -172,7 +177,7 @@ export default {
         await upload(swapped.url, picture("z"));
         const [{ address }] = await shown(4);
         const now = markOf(await open(address));
-        if (now !== "g") return [`  Фото проверили и показали. Потом по той же ссылке, она ещё жива, загрузили другое, и гости видят ${now === "z" ? "его. Этот снимок никто не проверял" : "серый квадрат"}.`];
+        if (now !== "g") return [`  Фото проверили и показали. Потом по той же ссылке, она ещё жива, загрузили другое, и гости видят ${now === "z" ? "его. Этот снимок никто не проверял" : "пустой квадрат"}.`];
         return [];
       },
       right: [
@@ -226,9 +231,9 @@ export default {
         await until(async () => (await sees()).join("") === "aNc", 6000);
         const line = (await sees()).join("");
         if (line === "abc") return ["  Хозяин заменил фото кухни, и в хранилище лежит новое. А гость, который уже был на странице, видит старую кухню: адрес прежний, и браузер помнит, что по нему было."];
-        if (line !== "aNc") return [`  Хозяин заменил второе фото из трёх: было abc, ждали aNc. Гости видят ${line}.`];
+        if (line !== "aNc") return [`  У квартиры три фото: a, b, c. Хозяин заменил b на новое, N. Ждали a, N, c, а гости видят ${[...line].join(", ") || "пустую страницу"}.`];
         const oldFile = kitchen.address.replace("/files/", "");
-        if (!(await until(async () => !(await storage.find(oldFile)), 6000))) return ["  Фото заменили, гости видят новое. А файл прежнего через шесть секунд всё ещё лежит в хранилище: строки о нём больше нет, и он останется там навсегда."];
+        if (!(await until(async () => !(await storage.find(oldFile)), 6000))) return ["  Фото заменили, гости видят новое. А файл прежнего через шесть секунд всё ещё лежит в хранилище, и убирать его никто не собирается."];
 
         // Удаляем последнее, пока исполнитель не работает: гости перестают видеть фото сразу.
         const remove = ({ id }) => ask("DELETE", `/photos/${id}`);
@@ -315,9 +320,9 @@ export default {
         const alive = (await keys()).filter((key) => old.includes(key)).length;
         if (alive !== old.length) return ["  Попросили только показать, что лишнее, а файлы уже удалены. Человек не успел посмотреть список."];
         const found = new Set(list.body.found);
-        if (old.some((key) => !found.has(key))) return [`  В хранилище сорок старых ничьих файлов, а в списке их ${old.filter((key) => found.has(key)).length}.`];
+        if (old.some((key) => !found.has(key))) return [`  Проверка назвала уборке «сейчас» на двое суток вперёд, и сорок ничьих файлов для неё старые. А в списке их ${old.filter((key) => found.has(key)).length}.`];
         const extra = list.body.found.find((key) => !old.includes(key));
-        if (extra) return [`  В список ничьих попал файл «${extra}». Он нужен.`];
+        if (extra) return [`  В список ничьих попал файл «${extra}». ${{ "flats/9/fresh": "Его положили несколько секунд назад: возможно, исполнитель как раз с ним работает, и запись вот-вот появится.", "inspections/12/hall": "Это снимок «Осмотра», и запись о нём есть." }[extra] ?? "Его показывают гостям."}`];
 
         // Убираем, а сервер посередине убивают. Запускаем снова.
         const cut = sweep(now, true);
@@ -333,7 +338,7 @@ export default {
         const stay = old.filter((key) => after.includes(key)).length;
         if (stay) return [`  Уборку оборвали и запустили снова. Из сорока ничьих файлов на прежнем месте осталось ${stay}.`];
         const kept = old.filter((key) => after.some((one) => one !== key && one.includes(key))).length;
-        if (kept !== old.length) return [`  Сорок ничьих файлов убрали. В хранилище больше нигде нет ${old.length - kept} из них. А если мы ошиблись? Сначала их переносят в корзину, папку trash/.`];
+        if (kept !== old.length) return [`  Сорок ничьих файлов убрали, а в корзину, папку trash/, не попали ${old.length - kept} из них. Если мы ошиблись, вернуть их неоткуда.`];
         // Через день уборка запускается ещё раз: корзина — не мусор.
         const next = await sweep(now + 3 * DAY);
         const trash = next.body.found?.find((key) => key.startsWith("trash/"));

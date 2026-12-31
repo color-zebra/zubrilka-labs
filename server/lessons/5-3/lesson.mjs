@@ -57,6 +57,9 @@ export default {
         const waiting = async () => (await Promise.all(paid.map(({ booking }) => bookingOf(booking.id)))).filter(({ status }) => status !== "confirmed").length;
         if (!(await until(async () => (await waiting()) === 0, 10_000))) {
           const left = await waiting();
+          const statuses = await Promise.all(paid.map(async ({ id }) => (await paymentOf(id)).status));
+          if (left === paid.length && statuses.every((one) => one === "succeeded")) return ["  Сообщения от сервиса не доходят, гости заплатили пять минут назад. Платежи у нас уже отмечены: «прошёл». А ни одна бронь не подтверждена."];
+          if (left === 1 && (await bookingOf(paid[2].booking.id)).status !== "confirmed") return ["  Сообщения от сервиса не доходят, гости заплатили пять минут назад. Не подтверждена одна бронь: когда заводили её платёж, ответ сервиса потерялся, и его номера у нас нет. Сервис об этой оплате знает."];
           return [left === paid.length
             ? "  Сообщения от сервиса не доходят. Гости заплатили, прошло пять минут, а ни одна бронь не подтверждена. Сервис знает об этих деньгах, его надо спросить."
             : `  Сообщения от сервиса не доходят, гости заплатили пять минут назад. Про один платёж сервис на вопрос не отвечает, про остальные отвечает. А неподтверждённых броней, кроме этой, ещё ${left}.`];
@@ -64,7 +67,7 @@ export default {
         if (!(await until(async () => (await paymentOf(refused.id)).status === "failed", 5000))) return ["  Банк отказал, и сервис на вопрос отвечает: «не прошёл». А у нас платёж всё ещё «ждёт», и страница просит гостя подождать."];
         const { status } = await paymentOf(deaf.id);
         if (status !== "waiting") return [`  Гость заплатил, а сервис на вопрос об этом платеже молчит. Мы записали: «${PAYMENT[status]}». Молчание — это ещё не ответ. Ждали, что платёж останется «${PAYMENT.waiting}».`];
-        if (await asked(fresh.id)) return ["  Гостья только что открыла страницу оплаты и ищет телефон, а сервер уже спросил о её платеже. Таких в каждую минуту десятки, и все эти вопросы впустую."];
+        if (await asked(fresh.id)) return ["  Гостья только что открыла страницу оплаты и ищет телефон, а сервер уже спросил о её платеже. Таких гостей каждую минуту десятки, и все эти вопросы впустую."];
         const before = await asked(paid[0].id);
         await sleep(1500);
         if ((await asked(paid[0].id)) > before) return ["  О платеже уже известно, что он прошёл, а сервер продолжает о нём спрашивать, круг за кругом."];
@@ -130,12 +133,14 @@ export default {
         if (!(await bookingTurns(honest.booking.id, "confirmed"))) return ["  Гостья заплатила вовремя, а бронь через пять секунд так и ждёт оплаты."];
 
         const refunded = ({ serviceId }, ms = 8000) => until(async () => (await refundsOf(serviceId)).length > 0, ms);
+        /** Сообщение об оплате разбирают снова и снова: дело обрывается ошибкой. */
+        const stuck = async () => (await query("SELECT 1 FROM payment_events WHERE done = false")).length > 0;
         const wrote = (guest) => until(async () => (await lettersTo(guest)).length > 0, 5000);
 
         // Даты ещё свободны: бронь возвращается к гостю.
         const lucky = await late(2, 2);
         await settle(lucky.serviceId);
-        if (!(await bookingTurns(lucky.booking.id, "confirmed"))) return [`  Бронь сняли, и через минуту пришли деньги, ${money(lucky.booking.total)}. Даты никто не занял. Прошло пять секунд, а бронь ${BOOKING[(await bookingOf(lucky.booking.id)).status]}. Ждали, что она вернётся к гостю.`];
+        if (!(await bookingTurns(lucky.booking.id, "confirmed"))) return [`  Бронь сняли, и через минуту пришли деньги, ${money(lucky.booking.total)}. Даты никто не занял. Прошло пять секунд. Бронь «${BOOKING[(await bookingOf(lucky.booking.id)).status]}», а ждали «${BOOKING.confirmed}»: деньги у нас, даты свободны.`];
         if (!(await wrote(2))) return ["  Бронь сняли, деньги пришли, и бронь вернулась к гостю. А ему об этом не написали: он уверен, что опоздал."];
         if ((await refundsOf(lucky.serviceId)).length) return ["  Бронь вернулась к гостю, и деньги за неё тоже: он поедет бесплатно."];
 
@@ -144,10 +149,14 @@ export default {
         const neighbor = await takeOver(4, unlucky);
         await service("set", { refundPlan: ["поздно"] });
         await settle(unlucky.serviceId);
-        if (!(await refunded(unlucky))) return [`  Гость заплатил ${money(unlucky.booking.total)}, а даты уже заняты другим. Прошло восемь секунд, у сервиса ни одного возврата.`];
+        if (!(await refunded(unlucky))) return [(await stuck())
+          ? `  Гость заплатил ${money(unlucky.booking.total)}, а даты уже заняты другим. Прошло восемь секунд, а сообщение об оплате так и не разобрано: исполнитель каждый раз спотыкается. Обо что — написано в журнале: docker compose logs server.`
+          : `  Гость заплатил ${money(unlucky.booking.total)}, а даты уже заняты другим. Прошло восемь секунд, у сервиса ни одного возврата.`];
         const other = await bookingOf(neighbor.id);
         if (other.status !== "waiting") return [`  Гость опоздал с оплатой, а даты забронировал другой. Теперь бронь другого ${BOOKING[other.status]}, хотя он ничего не нарушил.`];
-        if (!(await wrote(3))) return ["  Даты заняты, деньги гостю вернули и ничего не написали. Он ждёт квартиру и видит на карте непонятный перевод."];
+        if (!(await wrote(3))) return [(await stuck())
+          ? "  Сервис вернул деньги, но его ответ потерялся. Сервер просит снова, а сервис отказывает: столько уже вернули. Сообщение об оплате так и не разобрано, поэтому и письма гостю нет."
+          : "  Даты заняты, деньги гостю вернули и ничего не написали. Он ждёт квартиру и видит на карте непонятный перевод."];
 
         // Ещё не заняты, но кто-то занимает их в этот самый миг.
         const rival = await late(5, 5);
@@ -241,7 +250,7 @@ export default {
         if (midnight) return [midnight];
         const quiet = await calm(rows, "День сошёлся до копейки.");
         if (quiet) return [quiet];
-        if (good[0].differences !== 0) return [`  День сошёлся до копейки, а в записи о сверке расхождений: ${good[0].differences}.`];
+        if (good[0].differences !== 0) return [`  В этом дне у обеих сторон одни и те же платежи, а сверка нашла расхождений: ${good[0].differences}. Два платежа прошли около полуночи: день сервис считает по Москве.`];
 
         // Плохой день: все четыре вида, и две ошибки в сумме гасят друг друга.
         const [, , , fine, lost, more, less, nobody] = rows;

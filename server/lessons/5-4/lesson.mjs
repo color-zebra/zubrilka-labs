@@ -4,7 +4,7 @@ import { get, post } from "../../cli/http.mjs";
 import { until } from "../../cli/measure.mjs";
 import { atOnce } from "../../cli/queues.mjs";
 import { book, bookingTurns, casesOf, goPay, lettersTo, money, ok, putWaiting, refundsOf, said, service, settle } from "../../cli/shop.mjs";
-import { PAYMENTS, sleep } from "../../cli/world.mjs";
+import { PAYMENTS, sleep, Stop } from "../../cli/world.mjs";
 import { swap } from "../swap.mjs";
 
 const daysOf = ({ day, nights }) => Array.from({ length: nights }, (_, i) => addDays(day, i));
@@ -46,7 +46,9 @@ export default {
       async probe() {
         const each = async (booking) => Promise.all(daysOf(booking).map((day) => priceOf(booking, [day])));
         for (const [flat, nights, story] of [[22, 3, "Три ночи по акции стоят 9 000 ₽."], [20, 3, "Три ночи по акции стоят 10 000 ₽."], [21, 7, "Семь ночей по акции стоят 1 ₽."]]) {
-          const booking = await book(flat, flat, { nights });
+          const booking = await book(flat, flat, { nights }).catch((error) => {
+            throw error instanceof Stop ? new Stop(`${story} ${error.message}`) : error;
+          });
           const prices = await each(booking);
           const strange = prices.find((price) => !Number.isInteger(price));
           if (typeof strange === "string" && /^\d+$/.test(strange)) return [`  ${story} За одну ночь сервер готов вернуть «${strange}», и это строка, а не число. Сложатся такие ночи как буквы. Приведите сумму к целому прямо в запросе: ::bigint.`];
@@ -66,7 +68,7 @@ export default {
         const after = await each(old);
         if (`${after}` !== `${before}`) return [`  Гость бронировал три ночи за 10 000 ₽. Через месяц акция кончилась, квартира подорожала, и за третью ночь сервер готов вернуть ${exact(after[2])} вместо ${exact(before[2])}.`];
         const [{ sum }] = await query("SELECT coalesce(sum(price), 0) AS sum FROM nights WHERE booking_id = $1", [old.id]);
-        return [Number(sum) === old.total ? null : `  Гость бронировал три ночи за 10 000 ₽, а в таблице nights цен этих ночей на ${money(Number(sum))}. Цену ночи записывают при бронировании: поменяется формула — не поменяется то, что уже обещали.`];
+        return [Number(sum) === old.total ? null : `  Гость бронировал три ночи за 10 000 ₽, ${Number(sum) ? `а цены этих ночей в таблице nights складываются в ${money(Number(sum))}` : "а в таблице nights об этих ночах ничего нет"}. Цену ночи записывают при бронировании: поменяется формула — не поменяется то, что уже обещали.`];
       },
       right: [
         // Лишние копейки — последним ночам, но тоже по одной.
@@ -207,7 +209,7 @@ export default {
         await query("INSERT INTO jobs (kind, payload) VALUES ('refund', $1)", [JSON.stringify({ refundId: id })]);
         await until(async () => (await query("SELECT 1 FROM jobs WHERE kind = 'refund' AND state = 'waiting'")).length === 0, 8000);
         const over = await give(refused, refused.booking.total);
-        if (ok(over)) return ["  Гостю вернули половину, со второй сервис отказал, и об отказе мы узнали дважды. Теперь сервер готов вернуть всю сумму целиком: предел вычли два раза."];
+        if (ok(over)) return ["  Гостю вернули половину. Вторую сервис вернуть отказался, и об отказе мы узнали дважды. Теперь сервер готов вернуть всю сумму целиком: предел освободили два раза."];
         // Назавтра деньги на балансе есть.
         const tomorrow = await give(refused, 810_000);
         if (!ok(tomorrow)) return [`  Вчера сервис отказал: мало денег. Сегодня деньги есть, поддержка открыла новую форму и возвращает ту же половину. А сервер отвечает ${said(tomorrow)}. Вчерашний отказ не освободил предел.`];
@@ -259,7 +261,7 @@ export default {
         if (plain.payout !== 2_980_000 - 71_520) return [`  Три оплаты: 12 600, 9 400 и 7 800 ₽, возвратов нет. Комиссия 2,4 % с каждой: 302,40 + 225,60 + 187,20. На счёт придёт ${money(2_908_480)}, а сервер насчитал ${exact(plain.payout)}.`];
         await putRefund(first, 630_000);
         const small = await askDay(SMALL);
-        if (small.payout !== 2_278_480) return [`  Те же три оплаты, и одному гостю вернули 6 300 ₽. Комиссию с оплаты сервис при возврате не отдаёт. На счёт придёт ${money(2_278_480)}, а сервер насчитал ${exact(small.payout)}.`];
+        if (small.payout !== 2_278_480) return [`  За день три оплаты: 12 600, 9 400 и 7 800 ₽. Одному гостю вернули 6 300 ₽. ${small.payout === plain.payout ? "" : "Комиссию с оплаты сервис при возврате не отдаёт. "}На счёт придёт ${money(2_278_480)}, а сервер насчитал ${exact(small.payout)}${small.payout === plain.payout ? ", как будто возврата не было" : ""}.`];
         await putRefund(second, 100_000, { way: "bank" });
         const bank = await askDay(SMALL);
         if (bank.payout !== 2_278_480) return [`  Римма перевела гостю 1 000 ₽ со счёта «Ключа». Сервис об этом не знает и пришлёт прежние ${money(2_278_480)}. А сервер насчитал ${exact(bank.payout)}.`];
