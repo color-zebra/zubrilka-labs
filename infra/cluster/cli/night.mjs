@@ -1,6 +1,6 @@
 // Ночь: облако обновляет узел. С него просят уйти всех, и каждый, кто записан в бюджете, уходит по очереди.
-import { crowd } from "./cluster.mjs";
-import { getJson, kubectl, sleep } from "./world.mjs";
+import { copies, crowd } from "./cluster.mjs";
+import { getJson, kubectl, sleep, until } from "./world.mjs";
 
 /** { done, left, seconds }: кончилась ли ночь и кто так и не дал себя выселить. */
 export async function night(limit = 150_000) {
@@ -24,7 +24,11 @@ export async function nightWithGuests() {
   const answers = await crowd("/", 10, async () => {
     await sleep(1000);
     result = await night();
-    await sleep(5000);
+    // Узел свободен, но ночь для гостей кончится, когда проснутся последние копии.
+    const awake = async () => (await Promise.all(["site", "api", "price"].map((app) => copies(app)))).every((list) => list.length > 0 && list.every(({ ready }) => ready));
+    await sleep(2000);
+    await until(awake, 45_000, 1000);
+    await sleep(2000);
   });
   return { ...result, answers, bad: answers.filter(({ status, text }) => status !== 200 || text.includes("уточняется")) };
 }

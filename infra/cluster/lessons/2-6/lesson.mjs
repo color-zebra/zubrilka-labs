@@ -140,7 +140,7 @@ export default {
         const { answers, bad, ...result } = await nightWithGuests();
         if (bad.length > 0) {
           const times = bad.map(({ at }) => at);
-          return `Пока облако освобождало узел, гости открывали страницу ${answers.length} раз и ${bad.length} раз увидели ошибку или страницу без цен. Первая и последняя — с разницей в ${Math.round((Math.max(...times) - Math.min(...times)) / 1000)} секунд.`;
+          return `Пока облако освобождало узел, гости открывали страницу ${answers.length} раз и ${bad.length} раз увидели ошибку или страницу без цен. Сайт не работал ${Math.round((Math.max(...times) - Math.min(...times)) / 1000)} с.`;
         }
         if (!result.done) return `Гости ничего не заметили. Но ночь не кончилась: за ${result.seconds} секунд облако так и не смогло выселить ${result.left.join(", ")}.`;
         return null;

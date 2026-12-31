@@ -89,7 +89,7 @@ try {
     console.log("База задумалась. Ближайшие полминуты она никому не отвечает.");
   } else if (command === "night") {
     await doctor();
-    console.log("Ночь. Облако просит всех уйти с узла…");
+    console.log("Ночь. Облако просит всех уйти с узла, это до двух минут…");
     const { done, left, seconds, answers, bad } = await nightWithGuests();
     console.log(done ? `Утро. Узел освобождали ${seconds} секунд.` : `Прошло ${seconds} секунд, а узел не освободился: ${left.join(", ")} выселить не дают.`);
     console.log(`Гости открывали главную страницу ${answers.length} раз, ошибку или страницу без цен увидели ${bad.length}.`);
