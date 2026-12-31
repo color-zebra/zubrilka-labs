@@ -135,7 +135,7 @@ export default {
     {
       note: "Ночь: облако освобождает узел, а гости заходят. Это до трёх минут…",
       async probe() {
-        const whole = async () => (await Promise.all(["site", "api", "price"].map(copies))).every((list) => list.length > 0 && list.every(({ ready }) => ready));
+        const whole = async () => (await Promise.all(["site", "api", "price"].map((app) => copies(app)))).every((list) => list.length > 0 && list.every(({ ready }) => ready));
         if ((await until(whole, 70_000, 1000)) === null || (await visit("/")).status !== 200) return "Сайт не открывается ещё до ночи, проверять рано.";
         const { answers, bad, ...result } = await nightWithGuests();
         if (bad.length > 0) {

@@ -157,6 +157,9 @@ manifests/scaling.yaml
         { name: "потолок посчитали без выкатки", edit: `manifests/scaling.yaml
 -  maxReplicas: 20
 +  maxReplicas: 10` },
+        { name: "потолок верный, а замену копий не поменяли", edit: `manifests/scaling.yaml
+-  maxReplicas: 20
++  maxReplicas: 6` },
         { name: "потолок опустили слишком низко", edit: `manifests/scaling.yaml
 -  maxReplicas: 20
 +  maxReplicas: 3` },
@@ -178,7 +181,7 @@ manifests/scaling.yaml
       ],
     },
     {
-      note: "Усыпляю базу на десять секунд посреди потока, это до полутора минут…",
+      note: "Усыпляю базу на полминуты посреди потока, потом подвешиваю одну копию. Это до полутора минут…",
       async probe() {
         if ((await until(async () => (await readyOf("api")) >= 2, 15_000)) === null) return "Копии api не готовы принимать гостей.";
         const before = await restartsOf("api");
@@ -186,18 +189,18 @@ manifests/scaling.yaml
         let healed = null;
         await crowd(FLOWS.api, 30, async () => {
           await sleep(2000);
-          await base("sleep?ms=10000");
-          await sleep(16_000);
+          await base("sleep?ms=30000");
+          await sleep(34_000);
           healed = await until(async () => (await visit(FLOWS.api)).status === 200, 15_000);
         });
         const now = await copies("api");
         const added = now.filter(({ name }) => names.includes(name)).reduce((sum, { restarts }) => sum + restarts, 0) - before;
-        if (added > 0) return `База задумалась на десять секунд, и за это время копии api перезапустились: ${added}. Базу это не разбудило, а гости ждали дольше.`;
+        if (added > 0) return `База задумалась на полминуты, и за это время копии api перезапустились: ${added}. Базу это не разбудило, а гости ждали дольше.`;
         if (healed === null) return "База уже проснулась, а api так и не пришёл в себя.";
         const [victim] = now.filter(({ ready }) => ready);
         await tell(victim.name, "hang");
         const restarted = async () => (await copies("api")).every(({ name, restarts }) => name !== victim.name || restarts > victim.restarts);
-        if ((await until(restarted, 45_000)) === null) return `Заминку базы копии пережили. Но мы подвесили одну из них, и за 45 секунд её никто не перезапустил.`;
+        if ((await until(restarted, 25_000)) === null) return `Заминку базы копии пережили. Но мы подвесили одну из них, и за 25 секунд её никто не перезапустил.`;
         return null;
       },
       wrong: [
@@ -212,10 +215,13 @@ manifests/scaling.yaml
 -            periodSeconds: 2
 -            failureThreshold: 3
            lifecycle:` },
+        { name: "попыток ровно на заминку", edit: `manifests/api.yaml
+-            failureThreshold: 3
++            failureThreshold: 18` },
         { name: "живость ждёт ответа дольше", edit: `manifests/api.yaml
              periodSeconds: 2
              failureThreshold: 3
-+            timeoutSeconds: 3` },
++            timeoutSeconds: 5` },
         { name: "живость проверяет порт", edit: `manifests/api.yaml
            livenessProbe:
 -            httpGet:

@@ -65,9 +65,6 @@ export default {
         { name: "скрипт перезапускает не ту программу", edit: `deploy.sh
  kubectl apply -f manifests/
 +kubectl rollout restart deployment site` },
-        { name: "замена копий раньше новых настроек", edit: `deploy.sh
-+kubectl rollout restart deployment price || true
- kubectl apply -f manifests/` },
       ],
       right: [
         { name: "отпечаток настроек в описании копий", edit: `deploy.sh
