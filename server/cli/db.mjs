@@ -23,10 +23,12 @@ export async function withDb(work, database) {
 
 export const query = (sql, values) => withDb(async (db) => (await db.query(sql, values)).rows);
 
-/** У практикумов разные базы: в первом ищут медленное, и она большая, во втором её копируют десятки раз. */
+/** У практикумов разные базы: в первом ищут медленное, и она большая, во втором её копируют десятки раз, в третьем возвращают залоги, в четвёртом ломают и чинят. */
 const POINTS = {
   1: { template: "point", file: "init.sql" },
   2: { template: "point_design", file: "design.sql" },
+  3: { template: "point_queues", file: "queues.sql" },
+  4: { template: "point_attacks", file: "attacks.sql" },
 };
 
 const describe = async (admin, name) =>
@@ -38,6 +40,8 @@ export async function openDatabase(lesson, log = () => {}) {
   const sql = readFileSync(`/lab/database/${file}`, "utf8");
   const mark = createHash("sha256").update(sql).digest("hex");
   await withDb(async (admin) => {
+    // Самопроверка может идти в нескольких местах сразу: образец базы собирает кто-то один, остальные ждут.
+    await admin.query("SELECT pg_advisory_lock(hashtext('point'))");
     if ((await describe(admin, template)) !== mark) {
       log("Собираю базу — это нужно один раз…");
       await admin.query(`DROP DATABASE IF EXISTS ${template} WITH (FORCE)`);

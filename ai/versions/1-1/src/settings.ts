@@ -1,0 +1,20 @@
+// Настройки сервера. Приходят из compose.yaml, у проверки они свои.
+const number = (name: string, fallback: number) => Number(process.env[name] ?? fallback);
+
+export const settings = {
+  port: number('PORT', 3000),
+  /** Папка с правилами. */
+  rulesDir: `${process.env.SERVER_DIR ?? '.'}/rules`,
+  dataDir: process.env.DATA_DIR ?? 'data',
+
+  /** Где отвечает Ollama. */
+  modelUrl: process.env.MODEL_URL ?? 'http://localhost:11434',
+  /** Модель, которая отвечает людям. */
+  model: 'qwen3:1.7b',
+  /** Сколько потоков процессора отдать модели. */
+  threads: number('MODEL_THREADS', 4),
+  /** Окно: сколько токенов вопроса и ответа вместе помещается в модель. */
+  window: number('MODEL_WINDOW', 4096),
+  /** Сколько миллисекунд ждать ответа модели. */
+  timeoutMs: number('MODEL_TIMEOUT_MS', 240_000),
+};

@@ -56,8 +56,8 @@ export async function keeper(action, timeout = 30_000) {
   return status === 200 ? body : null;
 }
 
-export async function neighbors(what, body) {
-  const response = await fetch(`${NEIGHBORS}/${what}`, body && { method: "POST", body: JSON.stringify(body) });
+export async function neighbors(what, body, headers) {
+  const response = await fetch(`${NEIGHBORS}/${what}`, body && { method: "POST", headers, body: JSON.stringify(body) });
   return response.json();
 }
 

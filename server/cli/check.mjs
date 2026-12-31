@@ -31,11 +31,31 @@ export async function freshServer() {
   }, 20_000);
   if (state.status === "broken") return `Сервер не работает. ${state.problem}`;
   if (state.status !== "running") return "Сервер не запустился. Причина — в журнале: docker compose logs server";
+  // Исполнитель есть только в уроках 3-*, у остальных список пуст.
+  const ready = await until(async () => ((await keeper("GET /workers")) ?? []).every(({ state }) => state !== "starting"), 15_000);
+  if (!ready) return "Исполнитель не запустился. Причина — в журнале: docker compose logs server";
+  if (((await keeper("GET /workers")) ?? []).some(({ state }) => state === "gone")) return "Исполнитель падает сразу после запуска. Причина — в журнале: docker compose logs server";
   return null;
+}
+
+/**
+ * В уроках 3-* прошлая попытка могла оставить живого исполнителя. Он дотянулся бы до новой базы и до нового банка раньше,
+ * чем его остановят, поэтому сначала всё убито, потом собрана база. count — сколько исполнителей нужно заданию.
+ */
+export async function calm(count = 1) {
+  if (!(await keeper("POST /quiet"))) return;
+  await keeper(`POST /workers?count=${count}`);
+}
+
+/** Очередь BullMQ чистая, а Redis на месте. Нужно одному уроку, остальные о Redis не знают. */
+export async function cleanQueue({ redis }) {
+  if (redis) await (await import("./redis.mjs")).clean();
 }
 
 /** Одно задание: список замечаний, пустой — верно. */
 export async function checkTask(lesson, task) {
+  if (lesson.startsWith("3")) await calm(task.workers);
+  await cleanQueue(await loadLesson(lesson));
   await openDatabase(lesson);
   await keeper("POST /photos");
   await neighbors("reset", {});

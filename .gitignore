@@ -2,3 +2,5 @@ node_modules/
 db/workspace/*
 !db/workspace/README.md
 infra/.env
+# Своя сеть для урока 4-4, если 203.0.113.x занята
+server/.env

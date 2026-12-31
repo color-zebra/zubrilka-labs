@@ -119,9 +119,17 @@ function putMethod(code, name, text) {
   const method = `${text.split("\n").map((line) => line && `  ${line}`).join("\n")}\n`;
   // Комментарий над методом уходит вместе с ним, если у нового есть свой.
   const comment = /^(\/\*\*|\/\/)/.test(text) ? "(?: {2}(?:/\\*\\*|//)[^\\n]*\\n)?" : "";
-  const old = new RegExp(`${comment}(?: {2}@\\w+\\([^\\n]*\\)\\n)${text.startsWith("@") ? "+" : "*"} {2}(?:private )?(?:async )?${name}\\([\\s\\S]*?\\n {2}\\}\\n`);
-  const end = code.lastIndexOf("}");
+  const old = new RegExp(`${comment}(?: {2}@\\w+\\([^\\n]*\\)\\n)${text.startsWith("@") ? "+" : "*"} {2}(?:private )?(?:async )?${name}(?:<[^\\n(]*>)?\\([\\s\\S]*?\\n {2}\\}\\n`);
+  // Конец класса, а не файла: после класса эталон мог дописать константу.
+  const end = code.indexOf("\n}", code.search(/^(export )?class /m)) + 1;
   return old.test(code) ? code.replace(old, () => method) : `${code.slice(0, end)}\n${method}${code.slice(end)}`;
+}
+
+/** Поле класса: заменяет одноимённое или встаёт первым. */
+function putField(code, name, text) {
+  const field = `${text.replace(/^(?=.)/gm, "  ")}\n`;
+  const old = new RegExp(`(?:  /\\*\\*[^\\n]*\\*/\\n)?  private (?:static )?(?:readonly )?${name}\\b[^\\n(]*;\\n`);
+  return old.test(code) ? code.replace(old, () => field) : code.replace(/^export class [^\n]*\{\n/m, (head) => `${head}${field}\n`);
 }
 
 /** Строка import: добавляется к другим, а если из того же места уже что-то взято, заменяет ту строку. */
@@ -148,7 +156,7 @@ const pathOf = (name) => (isCode(name) && !name.startsWith("src/") ? `${SERVER}/
 
 /**
  * Подставляет эталон в код сервера; нужно самопроверке. Части эталона разделены пустой строкой: строки import, объявления верхнего
- * уровня, методы класса. Строка «// bookings.ts» говорит, что дальше — другой файл, а «// tests/price.test.ts — файл целиком» —
+ * уровня, поля и методы класса. Строка «// bookings.ts» говорит, что дальше — другой файл, а «// tests/price.test.ts — файл целиком» —
  * что его не правят, а пишут заново. Ответов может быть несколько, они ложатся по очереди: чужой вариант — поверх эталона.
  */
 export function putSolution(file, ...solutions) {
@@ -171,9 +179,11 @@ export function putSolution(file, ...solutions) {
       let code = files.get(path) ?? readFileSync(path, "utf8");
       const imports = text.split(/(?<=;)\n(?=import )/);
       const declaration = /^(?:export )?(?:async )?(?:const|let|function\*?|interface|type) (\w+)/m.exec(text);
-      const method = /^(?:private )?(?:async )?(\w+)\([^\n]*(?:\{|\($|$)/m.exec(text.replace(/^@.*\n/gm, ""));
+      const field = /^(?:\/\*\*.*\*\/\n)?private (?:static )?(?:readonly )?(\w+)(?: = |: )[^\n]*;$/.exec(text);
+      const method = /^(?:private )?(?:async )?(\w+)(?:<[^\n(]*>)?\([^\n]*(?:\{|\($|$)/m.exec(text.replace(/^@.*\n/gm, ""));
       if (text.startsWith("import ")) for (const line of imports) code = putImport(code, line);
       else if (/^\w+\.on\(/.test(text)) code = putStatement(code, text);
+      else if (field) code = putField(code, field[1], text);
       else if (!text.startsWith("@") && declaration) code = putDeclaration(code, declaration[1], text);
       else code = putMethod(code, method[1], text);
       files.set(path, code);

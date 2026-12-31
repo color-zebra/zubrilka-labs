@@ -15,6 +15,10 @@ const STOP_LIMIT = 10_000;
 /** Служебные строки отладчика: журнал ученика и без них понятен. */
 const NOISE = /^(Debugger (listening|attached|ending)|For help, see:|Waiting for the debugger)/;
 
+/** Сколько исполнителей держать. Они есть только в уроках 3-*: там у кода второй вход, worker.ts. */
+let wanted = 1;
+const workers = new Map();
+
 const state = { status: "empty", hash: "", problem: null, checkingTypes: false, starts: 0 };
 const journal = [];
 function say(line) {
@@ -114,6 +118,91 @@ async function stop(signal) {
   return { ...result, killed };
 }
 
+/**
+ * Исполнители — отдельные процессы в том же контейнере. Проверка убивает их, замораживает и просит остановиться.
+ * Убитый по команде не возвращается, пока его не попросят. Упавший сам встаёт через секунду, как и сервер.
+ */
+function startWorker(n) {
+  const born = Date.now();
+  const child = spawn("node", ["--enable-source-maps", "/dist/worker.js"], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, WORKER: String(n) } });
+  const worker = { child, state: "starting" };
+  workers.set(n, worker);
+  for (const stream of [child.stdout, child.stderr]) {
+    let rest = "";
+    stream.setEncoding("utf8");
+    stream.on("data", (text) => {
+      const lines = (rest + text).split("\n");
+      rest = lines.pop();
+      for (const line of lines) {
+        if (/^Исполнитель готов/.test(line)) worker.state = "running";
+        say(`исполнитель ${n} | ${line}`);
+      }
+    });
+  }
+  child.once("close", async (code, signal) => {
+    worker.state = "gone";
+    if (worker.expected) return;
+    const exit = codeOf(code, signal);
+    say(`ИСПОЛНИТЕЛЬ ${n} УПАЛ. Код выхода ${exit}. Работал ${Math.round((Date.now() - born) / 1000)} с.`);
+    if (Date.now() - born < 2000) return say("Он падает сразу после запуска, причина — строками выше.");
+    await sleep(1000);
+    if (workers.get(n) === worker) startWorker(n);
+  });
+}
+
+async function killWorker(n) {
+  const worker = workers.get(n);
+  if (!worker || worker.state === "gone") return;
+  worker.expected = true;
+  const gone = new Promise((resolve) => worker.child.once("close", resolve));
+  worker.child.kill("SIGKILL");
+  await gone;
+}
+
+async function killWorkers() {
+  await Promise.all([...workers.keys()].map(killWorker));
+  workers.clear();
+}
+
+/** Лишних убивает, недостающих запускает: номера всегда с первого. */
+async function alignWorkers() {
+  if (!existsSync("/dist/worker.js")) return killWorkers();
+  for (const n of [...workers.keys()].filter((n) => n > wanted)) {
+    await killWorker(n);
+    workers.delete(n);
+  }
+  for (let n = 1; n <= wanted; n += 1) if (!workers.has(n) || workers.get(n).state === "gone") startWorker(n);
+}
+
+/** Просит исполнителя остановиться и рассказывает, как он ушёл. */
+async function stopWorker(n) {
+  const worker = workers.get(n);
+  if (!worker || worker.state === "gone") return null;
+  worker.expected = true;
+  const began = performance.now();
+  const gone = new Promise((resolve) => worker.child.once("close", (code, by) => resolve({ code: codeOf(code, by), ms: Math.round(performance.now() - began) })));
+  worker.child.kill("SIGTERM");
+  let killed = false;
+  const timer = setTimeout(() => {
+    killed = true;
+    worker.child.kill("SIGKILL");
+  }, STOP_LIMIT);
+  const result = await gone;
+  clearTimeout(timer);
+  return { ...result, killed };
+}
+
+/** Замороженный процесс жив, но не выполняет ни строки: так выглядит долгая пауза из-за памяти или уснувшая машина. */
+function freeze(n, signal, name) {
+  const worker = workers.get(n);
+  if (!worker || worker.state === "gone") return null;
+  worker.child.kill(signal);
+  worker.state = name;
+  return { ok: true };
+}
+
+const showWorkers = () => [...workers].map(([n, { child, state }]) => ({ n, pid: child.pid, state }));
+
 let typesProcess = null;
 /** Ошибки типов сервер не останавливают, но в журнале видны. */
 function reportTypes() {
@@ -146,20 +235,38 @@ const inTurn = (work) => (queue = queue.then(work, work));
 async function rebuild(hash) {
   state.status = "building";
   const problem = await build();
+  await killWorkers();
   await stop("SIGKILL");
   await closeNotice();
   state.hash = hash;
   if (problem) explain(`Ошибка в коде: ${problem}`);
-  else start();
+  else {
+    start();
+    await alignWorkers();
+  }
   reportTypes();
 }
 
 async function restart() {
   if (state.status === "broken" && state.problem?.startsWith("Ошибка в коде")) return;
   if (!state.hash) return;
+  await killWorkers();
   await stop("SIGKILL");
   await closeNotice();
   start();
+  await alignWorkers();
+}
+
+/** Только сервер, исполнители работают дальше. */
+async function restartServer() {
+  await stop("SIGKILL");
+  start();
+}
+
+/** Всё убито и молчит: база сейчас сменится, и прошлая попытка не должна дотянуться до новой. */
+async function quiet() {
+  await killWorkers();
+  await stop("SIGKILL");
 }
 
 /** Фотографии квартир: сколько мегабайт — то и важно, а что на них, никто не увидит. */
@@ -195,6 +302,18 @@ const ACTIONS = {
   "GET /photos": () => ({ open: openPhotos(), names: readdirSync(PHOTOS) }),
   "GET /map": (query) => JSON.parse(read(`/dist/${query.get("file")}.map`) || "null"),
   "POST /photos": putPhotos,
+  "GET /workers": showWorkers,
+  "POST /workers": (query) => inTurn(async () => {
+    wanted = Number(query.get("count"));
+    if (server) await alignWorkers();
+    return showWorkers();
+  }),
+  "POST /workers/kill": (query) => inTurn(async () => (await killWorker(Number(query.get("n"))), showWorkers())),
+  "POST /workers/stop": (query) => stopWorker(Number(query.get("n"))),
+  "POST /workers/freeze": (query) => freeze(Number(query.get("n")), "SIGSTOP", "frozen"),
+  "POST /workers/wake": (query) => freeze(Number(query.get("n")), "SIGCONT", "running"),
+  "POST /quiet": () => inTurn(async () => (await quiet(), { ok: true })),
+  "POST /restart-server": () => inTurn(restartServer),
   "POST /restart": () => inTurn(restart),
   "POST /stop": () => inTurn(() => stop("SIGTERM")),
 };
@@ -209,6 +328,7 @@ createServer(async (request, response) => {
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.on(signal, () => {
     server?.kill("SIGKILL");
+    for (const { child } of workers.values()) child.kill("SIGKILL");
     process.exit(0);
   });
 }

@@ -17,12 +17,33 @@ services:
       retries: 60
 
   # Чужие сервисы: подсказка адресов, почта и банк. Умеют молчать, обрывать ответ и отказывать.
+  # У них два адреса: внутренний, как у всех, и «наружный» — на нём живут чужие сайты урока 4-4.
   neighbors:
     build: ./image
     init: true
     command: ["node", "/app/neighbors.mjs"]
+    environment:
+      OUTSIDE_ADDRESS: ${LAB_OUTSIDE:-203.0.113}.53
     volumes:
       - ./app:/app:ro
+    networks:
+      default:
+        aliases: [vault]
+      outside:
+        ipv4_address: ${LAB_OUTSIDE:-203.0.113}.53
+
+  # Нужен уроку 3-5 и урокам 4-*: docker compose up -d --wait redis. Под очередью он не кэш: ничего не выбрасывает и пишет на диск.
+  # Сервер ходит к нему через посредника среди соседей: тот по команде рвёт связь.
+  redis:
+    profiles: [redis, selftest]
+    image: redis:8.12.2@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71
+    command: redis-server --appendonly yes --maxmemory 64mb --maxmemory-policy noeviction
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
 
   # Сервер «Ключа». Код — в workspace/server/src, после сохранения перезапускается сам. Запускает его надзиратель, app/keeper.mjs.
   server: &server
@@ -38,11 +59,13 @@ services:
       PGPASSWORD: postgres
       PGDATABASE: klyuch
       NEIGHBORS_URL: http://neighbors:4000/student
+      REDIS_URL: redis://neighbors:6379/0
     volumes:
       - ./app:/app:ro
       - ./workspace:/workspace:ro
-    # Имена соседей знает сам Docker, а в интернет сервер не ходит. Без этой строки имя остановленной службы искалось бы снаружи.
-    dns: 127.0.0.1
+    # Имена соседей знает сам Docker, а в интернет сервер не ходит. Обо всех прочих именах он спросит у нашей службы имён (app/outside.mjs).
+    dns: ${LAB_OUTSIDE:-203.0.113}.53
+    networks: [default, outside]
     ports:
       - "127.0.0.1:54400:3000"
       # Отладчик даёт полную власть над процессом, поэтому открыт только на этом компьютере.
@@ -59,6 +82,7 @@ services:
       <<: *server-environment
       PGDATABASE: klyuch_selftest
       NEIGHBORS_URL: http://neighbors:4000/selftest
+      REDIS_URL: redis://neighbors:6380/1
     volumes:
       - ./app:/app:ro
       - selftest:/workspace:ro
@@ -85,6 +109,13 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
+networks:
+  # Адреса 203.0.113.x отведены под примеры, в настоящем интернете их нет. Занята подсеть — назовите другую: LAB_OUTSIDE=192.0.2
+  outside:
+    ipam:
+      config:
+        - subnet: ${LAB_OUTSIDE:-203.0.113}.0/24
 
 volumes:
   data:

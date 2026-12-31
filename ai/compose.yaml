@@ -1,0 +1,53 @@
+name: zubrilka-ai
+
+services:
+  # Модели. Скачивает их команда lab models, лежат они в томе models.
+  ollama:
+    # Готовый образ, 80 МБ. Не скачался — Docker соберёт такой же сам из ./ollama.
+    image: ghcr.io/color-zebra/zubrilka-labs/ollama:0.17.7-1
+    build: ./ollama
+    init: true
+    volumes:
+      - ${MODELS_DIR:-models}:/root/.ollama
+    ports:
+      - "127.0.0.1:54611:11434"
+
+  # Сервер «Ключа». Код — в workspace/server/src, после сохранения перезапускается сам. Следит за этим app/keeper.mjs.
+  server:
+    build: ./image
+    init: true
+    command: ["node", "/app/keeper.mjs"]
+    environment: &model
+      # Своя Ollama вместо нашей: http://host.docker.internal:11434
+      MODEL_URL: ${MODEL_URL:-http://ollama:11434}
+      # Сколько потоков процессора отдать модели. По умолчанию Ollama берёт больше, и на занятой машине это медленнее.
+      MODEL_THREADS: ${MODEL_THREADS:-4}
+      PORT: 3000
+      DATA_DIR: /data
+      SERVER_DIR: /workspace/server
+    volumes:
+      - ./app:/app:ro
+      - ./workspace:/workspace:ro
+      - data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:54610:3000"
+
+  # Не служба, а команда: docker compose run --rm lab start 1-1
+  lab:
+    profiles: [tools]
+    build: ./image
+    entrypoint: ["node", "/lab/cli/main.mjs"]
+    working_dir: /lab/workspace
+    environment:
+      <<: *model
+    volumes:
+      - .:/lab:ro
+      - ./workspace:/lab/workspace
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  models:
+  data:
