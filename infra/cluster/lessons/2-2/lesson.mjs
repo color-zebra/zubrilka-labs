@@ -31,7 +31,7 @@ export default {
 -    app: tours-api
    ports:` },
         { name: "новую метку дали только самим копиям", edit: `manifests/api.yaml
-      labels:
+       labels:
 -        app: api
 +        app: tours-api` },
         { name: "добавили копий", edit: `manifests/api.yaml
@@ -45,11 +45,11 @@ export default {
 +    app: api
 +    part-of: tours` },
         { name: "копии переименовали вслед за Service", edit: `manifests/api.yaml
-    matchLabels:
+     matchLabels:
 -      app: api
 +      app: tours-api
 
-      labels:
+       labels:
 -        app: api
 +        app: tours-api` },
       ],
@@ -86,8 +86,8 @@ export default {
 +    - port: 8080
 
 manifests/ingress.yaml
-                name: price
-                port:
+                 name: price
+                 port:
 -                  number: 80
 +                  number: 8080` },
         { name: "вход ведёт на другую программу", edit: `manifests/ingress.yaml
@@ -134,7 +134,7 @@ manifests/ingress.yaml
 -              port: 80
 -            periodSeconds: 2` },
         { name: "готовность всегда говорит «да»", edit: `manifests/sms.yaml
-          readinessProbe:
+           readinessProbe:
 -            httpGet:
 -              host: status.studio.example
 -              path: /sms
@@ -148,7 +148,7 @@ manifests/ingress.yaml
 +              path: /sms
 +              port: 80` },
         { name: "готовность спрашивает лабораторный порт", edit: `manifests/sms.yaml
-          readinessProbe:
+           readinessProbe:
 -            httpGet:
 -              host: status.studio.example
 -              path: /sms
@@ -158,7 +158,7 @@ manifests/ingress.yaml
       ],
       right: [
         { name: "спрашивает, открыт ли порт", edit: `manifests/sms.yaml
-          readinessProbe:
+           readinessProbe:
 -            httpGet:
 -              host: status.studio.example
 -              path: /sms

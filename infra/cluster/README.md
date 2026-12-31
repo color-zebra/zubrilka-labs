@@ -95,7 +95,7 @@ Kubernetes сам создаёт контейнеры, делит между н�
 
 - `lab selftest` — начало урока и неверные решения не проходят, эталоны и другие верные решения проходят, эталон — дважды подряд. Один урок — `lab selftest 2-1`, эталон десять раз подряд — `lab selftest 2-1 2 10`.
   **Самопроверка переписывает папку `tours`**, поэтому её запускают в отдельном клоне и в своём проекте: `COMPOSE_PROJECT_NAME=cluster-check LAB_PORT=54950 docker compose up -d`.
-- `docker compose exec laptop node /usr/lib/lab/cli/dry.mjs` — за секунды проверяет, что каждая правка из решений находит своё место в файле. `-e LAB_VERBOSE=1` показывает, что проверка говорит о неверных решениях,
+- `docker compose exec -e LAB_TOURS=/tmp/dry laptop node /usr/lib/lab/cli/dry.mjs` — за секунды проверяет, что каждая правка из решений находит своё место в файле. `-e LAB_VERBOSE=1` показывает, что проверка говорит о неверных решениях,
   `-e LAB_DEBUG=1` — где она сломалась. В Git Bash на Windows перед путём `/usr/…` нужна переменная `MSYS_NO_PATHCONV=1`.
 - Урок — папка `lessons/2-N`: `files` кладётся поверх здоровой папки `healthy`, `lesson.mjs` — проверки, верные и неверные ответы, `solutions/1.diff` — эталон, те же строки стоят в курсе.
 - Программы лежат в `programs`, их версии — в `image/versions.txt`. Поменяли программу — `docker compose down -v`, `docker compose up -d --build`.

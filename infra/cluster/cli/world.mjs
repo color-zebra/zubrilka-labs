@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 
 export const LAB = "/usr/lib/lab";
-export const TOURS = "/home/duty/tours";
+export const TOURS = process.env.LAB_TOURS ?? "/home/duty/tours";
 export const SITE = "http://tours.example";
 /** Ошибка, которую показываем ученику как есть. */
 export class Stop extends Error {}

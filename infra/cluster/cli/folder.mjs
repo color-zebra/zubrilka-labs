@@ -3,8 +3,8 @@ import { chmodSync, chownSync, cpSync, existsSync, mkdirSync, readdirSync, readF
 import { createHash } from "node:crypto";
 import { LAB, TOURS } from "./world.mjs";
 
-const KEEP = new Set([".gitkeep", "old"]);
-const MARK = "/home/duty/.lesson";
+const KEEP = new Set([".gitkeep", ".lesson", "old"]);
+const MARK = `${TOURS}/.lesson`;
 const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(`${dir}/${entry.name}`) : [`${dir}/${entry.name}`]));
 const ours = () => readdirSync(TOURS).filter((name) => !KEEP.has(name));
 const files = () => ours().flatMap((name) => (statSync(`${TOURS}/${name}`).isDirectory() ? walk(`${TOURS}/${name}`) : [`${TOURS}/${name}`]));

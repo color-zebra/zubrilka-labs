@@ -9,7 +9,7 @@ const open = new Set();
 const pause = () => new Promise((resolve) => setTimeout(resolve, Math.max(0, db.sleepUntil - Date.now())));
 
 net.createServer((socket) => {
-  const who = { name: null };
+  const who = { name: null, socket };
   const send = (data) => socket.writable && socket.write(`${JSON.stringify(data)}\n`);
   socket.on("error", () => {});
   socket.on("close", () => open.delete(who));
@@ -61,7 +61,8 @@ serve({
   lab: {
     state: () => ({ bookings: db.bookings, letters: db.letters, refused: db.refused, peak: db.peak, now: [...open].map(({ name }) => name) }),
     sleep: (query) => { db.sleepUntil = Date.now() + Number(query.get("ms")); },
-    passwords: (query) => { db.passwords = query.getAll("is"); },
+    // Сменить пароли и закрыть все соединения: дальше войдёт только тот, кто знает новый.
+    passwords: (query) => { db.passwords = query.getAll("is"); open.forEach(({ socket }) => socket.destroy()); },
     clear: () => { Object.assign(db, { passwords: ["morskoy-briz"], bookings: [], letters: [], sleepUntil: 0, refused: 0, peak: 0 }); },
     forget: () => { Object.assign(db, { refused: 0, peak: open.size }); },
   },

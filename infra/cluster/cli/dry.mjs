@@ -1,8 +1,11 @@
-// Для авторов: у каждой правки в уроках находится своё место в файле. Кластер не нужен: node cli/dry.mjs на ноутбуке.
+// Для авторов: у каждой правки в уроках находится своё место в файле. Кластер не нужен: LAB_TOURS=/tmp/dry node cli/dry.mjs на ноутбуке.
 import { lessons, loadLesson, readSolution } from "./check.mjs";
 import { edit } from "./edit.mjs";
 import { layOut } from "./folder.mjs";
+import { mkdirSync } from "node:fs";
+import { TOURS } from "./world.mjs";
 
+mkdirSync(TOURS, { recursive: true });
 let bad = 0;
 for (const lesson of lessons) {
   const { tasks } = await loadLesson(lesson);
