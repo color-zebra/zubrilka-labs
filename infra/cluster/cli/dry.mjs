@@ -1,0 +1,24 @@
+// Для авторов: у каждой правки в уроках находится своё место в файле. Кластер не нужен: node cli/dry.mjs на ноутбуке.
+import { lessons, loadLesson, readSolution } from "./check.mjs";
+import { edit } from "./edit.mjs";
+import { layOut } from "./folder.mjs";
+
+let bad = 0;
+for (const lesson of lessons) {
+  const { tasks } = await loadLesson(lesson);
+  for (const [index, task] of tasks.entries()) {
+    const answers = [{ name: "эталон", edit: readSolution(lesson, index + 1) }, ...(task.wrong ?? []), ...(task.right ?? [])];
+    for (const { name, edit: text = "" } of answers) {
+      layOut(lesson, { keep: false });
+      try {
+        for (let i = 0; i < index; i += 1) edit(readSolution(lesson, i + 1));
+        edit(text);
+      } catch (error) {
+        bad += 1;
+        console.log(`${lesson}, задание ${index + 1}, ${name}: ${error.message}`);
+      }
+    }
+  }
+}
+console.log(bad ? `Не нашли места: ${bad}` : "Все правки ложатся на свои места.");
+process.exitCode = bad ? 1 : 0;

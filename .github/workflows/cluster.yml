@@ -15,39 +15,74 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  probe:
+  selftest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        lessons: ["2-1", "2-2"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: infra/cluster
+    steps:
+      - uses: actions/checkout@v7
+      - name: Поднять кластер
+        run: docker compose up -d
+      - name: Эталоны, другие верные решения и неверные
+        run: |
+          for lesson in ${{ matrix.lessons }}; do
+            docker compose exec -T -e LAB_VERBOSE=1 laptop lab selftest $lesson 2>&1 | tee -a /tmp/selftest.txt
+            test "${PIPESTATUS[0]}" = 0 || echo $lesson >>/tmp/failed.txt
+          done
+          test ! -e /tmp/failed.txt
+      # Журнал задания виден только после входа, а примечания — всем.
+      - name: Что вышло
+        if: always()
+        run: |
+          docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' >/tmp/said.txt
+          grep -E '^Проверок' /tmp/selftest.txt >>/tmp/said.txt || echo "Самопроверка не дошла до конца" >>/tmp/said.txt
+          grep -A 8 '^ПЛОХО' /tmp/selftest.txt | head -c 3000 >>/tmp/said.txt || true
+          echo "::notice::$(sed 's/%/%25/g' /tmp/said.txt | awk '{printf "%s%%0A", $0}')"
+      - name: Журнал кластера
+        if: failure()
+        run: docker compose ps -a && docker compose logs --tail 80 cluster
+  student:
+    # Путь ученика: как в README, файлы правит на своём компьютере и без sudo.
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: infra/cluster
     steps:
-      - uses: actions/checkout@v4
-      - name: Собрать и поднять
+      - uses: actions/checkout@v7
+      - name: Урок, правка файла и остановка на ночь
         run: |
-          start=$(date +%s)
-          docker compose build
-          echo "Сборка: $(($(date +%s) - start)) с" >>/tmp/said.txt
-          start=$(date +%s)
+          exec > >(tee /tmp/student.txt) 2>&1
+          set -x
+          lab() { docker compose exec -T laptop lab "$@"; }
           docker compose up -d
-          timeout 180 sh -c 'until [ "$(docker compose exec -T laptop kubectl get pods -A --no-headers 2>/dev/null | grep -c 1/1)" = 4 ]; do sleep 1; done'
-          echo "Запуск: $(($(date +%s) - start)) с, ядер $(nproc), Docker $(docker version --format '{{.Server.Version}}'), cgroup $(docker info --format '{{.CgroupVersion}}')" >>/tmp/said.txt
-      - name: Проба
-        run: |
-          timeout 600 docker compose exec -T laptop bash /usr/lib/lab/cli/probe.sh 2>&1 | grep -v "No resources" | tee -a /tmp/said.txt
-          docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | tee -a /tmp/said.txt
-          docker images --format '{{.Repository}} {{.Size}}' | grep zubrilka | tee -a /tmp/said.txt
-          ls -ln tours | tee -a /tmp/said.txt
-      # Журнал задания виден только после входа, а примечания — всем.
-      - name: Что вышло
-        if: always()
-        run: |
-          docker compose ps -a >>/tmp/said.txt
-          echo "::notice::$(head -c 3800 /tmp/said.txt | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-      - name: Журнал кластера
+          lab start 2-1
+          if lab check 2-1 2; then exit 1; fi
+          sed -i 's/CURRENCY_CODE: "KZT"/CURRENCY: "₸"/' tours/manifests/settings.yaml
+          # Редактор с концами строк Windows.
+          sed -i 's/$/\r/' tours/deploy.sh tours/manifests/settings.yaml
+          lab check 2-1 2 | tee /tmp/said
+          grep -q 'концами строк Windows' /tmp/said
+          docker compose exec -T laptop ./deploy.sh
+          curl --fail --silent http://localhost:54900 | grep '6000 ₸'
+          docker compose stop
+          docker compose up -d
+          lab check 2-1 2
+          lab start 2-1
+          ls tours/old/*/manifests/settings.yaml
+          echo "# моя пометка" >>tours/deploy.sh
+          rm -r tours/old
+      - name: На чём остановились
         if: failure()
-        run: docker compose logs --tail 80 cluster
+        run: echo "::error::$(tail -n 25 /tmp/student.txt | head -c 3500 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"

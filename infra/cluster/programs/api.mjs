@@ -9,6 +9,7 @@ const base = connect({
   password: setting("BASE_PASSWORD"),
   size: Number(process.env.BASE_CONNECTIONS ?? 5),
 });
+/** Утечка по команде лаборатории: сколько мегабайт набрать. */
 const leaked = [];
 
 serve({
@@ -36,6 +37,11 @@ serve({
     },
   },
   lab: {
-    leak: () => { setInterval(() => leaked.push(Buffer.alloc(10 * 1024 * 1024, 1)), 50); },
+    leak: (query) => {
+      const timer = setInterval(() => {
+        leaked.push(Buffer.alloc(10 * 1024 * 1024, 1));
+        if (leaked.length * 10 >= Number(query.get("mb"))) clearInterval(timer);
+      }, 50);
+    },
   },
 });

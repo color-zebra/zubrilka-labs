@@ -5,25 +5,37 @@ metadata:
 spec:
   replicas: 2
   selector:
-    matchLabels: { app: price }
+    matchLabels:
+      app: price
   template:
     metadata:
-      labels: { app: price, part-of: tours }
+      labels:
+        app: price
+        part-of: tours
     spec:
       containers:
         - name: price
           image: registry.tours.example/price:3.1.0
-          ports: [{ containerPort: 8080 }]
+          ports:
+            - containerPort: 8080
           envFrom:
-            - configMapRef: { name: tours-settings }
+            - configMapRef:
+                name: tours-settings
           resources:
-            requests: { cpu: 100m, memory: 64Mi }
-            limits: { memory: 128Mi }
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
           readinessProbe:
-            httpGet: { path: /ready, port: 8080 }
+            httpGet:
+              path: /ready
+              port: 8080
             periodSeconds: 2
           livenessProbe:
-            httpGet: { path: /alive, port: 8080 }
+            httpGet:
+              path: /alive
+              port: 8080
             periodSeconds: 2
             failureThreshold: 5
 ---
@@ -32,5 +44,8 @@ kind: Service
 metadata:
   name: price
 spec:
-  selector: { app: price }
-  ports: [{ port: 80, targetPort: 8080 }]
+  selector:
+    app: price
+  ports:
+    - port: 80
+      targetPort: 8080

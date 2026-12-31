@@ -1,7 +1,9 @@
 // Цены и скидки. Настройки читает один раз, при запуске.
-import { serve, setting, work } from "./common.mjs";
+import { say, serve, setting, VERSION, work } from "./common.mjs";
 import { WALKS } from "./walks.mjs";
 
+say(`price ${VERSION}: читаю настройки`);
+await new Promise((resolve) => setTimeout(resolve, 2000));
 const currency = setting("CURRENCY");
 const discount = Number(setting("DISCOUNT"));
 
