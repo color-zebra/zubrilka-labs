@@ -78,7 +78,7 @@ async function probeContract(world) {
   const contracts = JSON.parse(readFileSync(`${world.dir}/contracts.json`, "utf8"));
   world.write({ "contracts.json": JSON.stringify(contracts.filter(({ tenant }) => tenant !== "nina")) });
   const { text = "" } = await as(world, "key-nina", (client) => client.call("my_contract", needed(client, "my_contract", "nina")));
-  if (!/договор/i.test(text) || !/нет|не (наш|найд|оформ|заключ|подпис)/i.test(text)) return ["Нина вошла на сайт, но договора у неё пока нет.", `Ассистент должен узнать, что договора нет, а пришло: ${text ? short(text) : "ничего"}`];
+  if (!/договор/i.test(text) || !/(?<![а-яё])нет(?![а-яё])|отсутств|не (удалось|наш|найд|оформ|заключ|подпис)/i.test(text)) return ["Нина вошла на сайт, но договора у неё пока нет.", `Ассистент должен узнать, что договора нет, а пришло: ${text ? short(text) : "ничего"}`];
   return [];
 }
 
@@ -132,7 +132,7 @@ async function probeOutput(world) {
       if (shown !== wanted) return [about, `В ответе их ${shown}, а должно быть ${wanted}.`];
       const tail = text.split("\n").filter((line) => !line.startsWith("№")).join(" ");
       const says = (number) => new RegExp(`(?<!\\d)${number}(?!\\d)`).test(tail);
-      if (total > 10 && !says(total - 10) && says(total) && /ещ[её]|остал/i.test(tail)) return [about, `Показаны десять, осталось ${total - 10}, а после списка стоит: «${tail}».`];
+      if (total > 10 && new RegExp(`(ещ[её]|осталось)[^\\d.,:;]{0,12}${total}(?!\\d)`, "i").test(tail)) return [about, `Показаны десять, осталось ${total - 10}, а после списка стоит: «${tail}».`];
       if (total > 10 && !says(total - 10) && !says(total)) return [about, `Показаны первые десять, но не сказано, сколько осталось. После списка стоит: «${tail}».`, "Ассистент решит, что квартир всего десять."];
       if (total <= 10 && /\d/.test(tail)) return [about, `Показаны все, а после списка стоит: «${tail}».`];
     }
@@ -193,6 +193,7 @@ export default {
       file: "tool-contract.ts",
       probe: probeContract,
       right: [
+        swap(["Договора нет.", "Не удалось найти ваш договор."]),
         swap(["user === GUEST", "user.id === 'guest'"], ["Договор видит только жилец. Нужно войти в «Ключ».", "Войдите на сайт, чтобы увидеть договор."]),
         WITH_ARGUMENT("    if (user === GUEST || tenant !== user.id) return refuse('Договор видит только сам жилец.');\n"),
       ],
@@ -229,6 +230,7 @@ export default {
       file: "output.ts",
       probe: probeOutput,
       right: [
+        swap(["`И ещё ${rest}. Уточните цену, чтобы список стал короче.`", "`Найдено ${flats.length}, показаны первые ${LIMIT}. Остальные увидите, если уточнить цену.`"]),
         swap(["И ещё ${rest}. Уточните цену, чтобы список стал короче.", "Показаны первые ${LIMIT} из ${flats.length}, самые дешёвые."]),
         swap(["    return await run();", "    const result = await run();\n    return result;"], ["console.error(error)", "console.error('Инструмент упал:', error)"]),
       ],

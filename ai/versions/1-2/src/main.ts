@@ -28,7 +28,7 @@ function indexReady() {
   return index;
 }
 
-/** Человек ждёт индекс не дольше срока. Не дождался — поиск возьмёт то, что в индексе есть, а упадёт и он — ответит сотрудник. */
+/** Человек ждёт индекс не дольше срока. Не дождался — поиск возьмёт то, что в индексе есть, а упадёт и он — ответит сотрудник. Вместе это не дольше двух сроков. */
 const indexInTime = () => Promise.race([indexReady(), sleep(settings.timeoutMs, undefined, { ref: false })]).catch((error) => console.error('Индекс не готов:', error.message));
 
 const queryOf = (request: IncomingMessage) => new URL(request.url!, 'http://klyuch').searchParams;
