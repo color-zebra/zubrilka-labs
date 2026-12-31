@@ -5,8 +5,11 @@ const API = setting("API_URL");
 const PRICE = setting("PRICE_URL");
 const CART = setting("CART_URL");
 const get = async (url) => {
-  const response = await fetch(url, { signal: AbortSignal.timeout(3000) });
-  if (!response.ok) throw new Error(`${new URL(url).hostname} ответил ${response.status}`);
+  const { hostname } = new URL(url);
+  const response = await fetch(url, { signal: AbortSignal.timeout(3000) }).catch((error) => {
+    throw new Error(`${hostname} не отвечает: ${error.cause?.code ?? error.message}`);
+  });
+  if (!response.ok) throw new Error(`${hostname} ответил ${response.status}`);
   return response.json();
 };
 const page = (title, body) => ({
