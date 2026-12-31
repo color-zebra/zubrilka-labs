@@ -162,13 +162,13 @@ manifests/ingress.yaml
 +              port: 9090` },
       ],
       right: [
-        { name: "подождать десять секунд и считать готовой", edit: `manifests/sms.yaml
+        { name: "подождать двадцать секунд и считать готовой", edit: `manifests/sms.yaml
            readinessProbe:
 -            httpGet:
 -              host: status.studio.example
 -              path: /sms
 -              port: 80
-+            initialDelaySeconds: 10
++            initialDelaySeconds: 20
 +            exec:
 +              command: ["true"]` },
         { name: "спрашивает, открыт ли порт", edit: `manifests/sms.yaml
