@@ -45,6 +45,23 @@ services:
       timeout: 5s
       retries: 60
 
+  # Чужие системы уроков 5-*: docker compose --profile outside up -d --wait
+  # Платёжный сервис: страница, где гость платит, и подписанные сообщения. Образ тот же, скачивать нечего.
+  payments:
+    profiles: [outside, selftest]
+    build: ./image
+    init: true
+    command: ["node", "/app/payments.mjs"]
+    volumes:
+      - ./app:/app:ro
+    ports:
+      - "127.0.0.1:54440:4000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
   # Сервер «Ключа». Код — в workspace/server/src, после сохранения перезапускается сам. Запускает его надзиратель, app/keeper.mjs.
   server: &server
     build: ./image
@@ -60,6 +77,7 @@ services:
       PGDATABASE: klyuch
       NEIGHBORS_URL: http://neighbors:4000/student
       REDIS_URL: redis://neighbors:6379/0
+      PAYMENTS_URL: http://payments:4000/student
     volumes:
       - ./app:/app:ro
       - ./workspace:/workspace:ro
@@ -83,6 +101,7 @@ services:
       PGDATABASE: klyuch_selftest
       NEIGHBORS_URL: http://neighbors:4000/selftest
       REDIS_URL: redis://neighbors:6380/1
+      PAYMENTS_URL: http://payments:4000/selftest
     volumes:
       - ./app:/app:ro
       - selftest:/workspace:ro

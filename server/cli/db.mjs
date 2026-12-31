@@ -23,12 +23,13 @@ export async function withDb(work, database) {
 
 export const query = (sql, values) => withDb(async (db) => (await db.query(sql, values)).rows);
 
-/** У практикумов разные базы: в первом ищут медленное, и она большая, во втором её копируют десятки раз, в третьем возвращают залоги, в четвёртом ломают и чинят. */
+/** У практикумов разные базы: в первом ищут медленное, и она большая, во втором её копируют десятки раз, в третьем возвращают залоги, в четвёртом ломают и чинят, в пятом платят. */
 const POINTS = {
   1: { template: "point", file: "init.sql" },
   2: { template: "point_design", file: "design.sql" },
   3: { template: "point_queues", file: "queues.sql" },
   4: { template: "point_attacks", file: "attacks.sql" },
+  5: { template: "point_outside", file: "outside.sql" },
 };
 
 const describe = async (admin, name) =>

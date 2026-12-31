@@ -1,6 +1,6 @@
 // Команда лаборатории: docker compose run --rm lab <команда> [урок] [задание]
 import { readFileSync } from "node:fs";
-import { calm, checkTask, cleanQueue, freshServer, loadLesson, solutionFile } from "./check.mjs";
+import { calm, checkTask, cleanOutside, cleanQueue, freshServer, hasWorkers, loadLesson, solutionFile } from "./check.mjs";
 import { lessons, makeDir, putCode } from "./code.mjs";
 import { currentLesson, openDatabase } from "./db.mjs";
 import { keeper, neighbors, setNeighbor } from "./http.mjs";
@@ -35,8 +35,9 @@ const HELP = `Команды лаборатории (перед каждой —
   redis упал       оборвать связь с Redis; redis работает — вернуть
   thief 2          вор: атака из второго задания урока и её итог; без номера — все по очереди (уроки 4-*)
   send POST /codes phone=+79000000001
-                   один запрос своими руками; from=5.5.5.5 — с другого адреса
+                   один запрос своими руками; from=5.5.5.5 — с другого адреса; в уроках 5-* as=guest7 — от гостя 7
   sms              счёт от службы SMS (уроки 4-*)
+  pay              книга платёжного сервиса (уроки 5-*); pay молчит — переключить: отвечает, молчит, дважды, раньше, поздно, отказывает
   workers          что с исполнителями; workers 2 — держать двоих; workers убить, заморозить, разбудить, остановить
 
 Уроки: ${lessons.join(", ")}`;
@@ -56,7 +57,8 @@ async function open(lesson) {
   // Сначала очередь: не поднят Redis — скажем сразу и ничего не тронем.
   const config = await loadLesson(lesson);
   await cleanQueue(config);
-  if (lesson.startsWith("3")) await calm();
+  await cleanOutside(lesson);
+  if (hasWorkers(lesson)) await calm();
   await cleanQueue(config);
   await openDatabase(lesson, console.log);
   await neighbors("reset", {}).catch(() => {});
@@ -104,8 +106,9 @@ async function check(lesson, taskArg) {
   // Проверки второго практикума меняют цены и скидки. Вернём базу к началу урока, чтобы на страницах было то, о чём пишет текст.
   // Проверки третьего убивают исполнителей и ссорят сервер с банком: вернём одного исполнителя и здоровый банк.
   if (!lesson.startsWith("1")) {
-    if (lesson.startsWith("3")) await calm();
+    if (hasWorkers(lesson)) await calm();
     await cleanQueue(config);
+    await cleanOutside(lesson);
     await openDatabase(lesson);
     await freshServer();
   }
@@ -137,12 +140,14 @@ async function stopServer() {
 }
 
 /** Приборы нужны, когда сервер болеет, сборка и тесты — когда он считает не то, а задания и банк — когда теряет дела. */
-const ONLY = { load: "1", profile: "1", heap: "1", build: "2", test: "2", checkout: "3", release: "3", jobs: "3", retry: "3", bank: "3", workers: "3", queue: "3-5", thief: "4", send: "4", sms: "4", stay: "3-6", stays: "3-6", locks: "3-6" };
+const ONLY = { load: "1", profile: "1", heap: "1", build: "2", test: "2", checkout: "3", release: "3", jobs: "3", retry: "3", bank: "3", workers: "3", queue: "3-5", thief: "4", send: "4", sms: "4", stay: "3-6", stays: "3-6", locks: "3-6", pay: "5" };
 async function checkPracticum(command) {
   const lesson = await currentLesson();
   if (command === "redis" && lesson && !(await loadLesson(lesson)).redis) throw new Stop(`Уроку ${lesson} Redis не нужен.`);
-  if (!ONLY[command] || !lesson || lesson.startsWith(ONLY[command])) return;
-  throw new Stop(`Команда ${command} — для ${ONLY[command].includes("-") ? `урока ${ONLY[command]}` : `уроков ${ONLY[command]}-*`}, а сейчас открыт урок ${lesson}: здесь она не нужна.`);
+  // Исполнители и свой запрос нужны и пятому практикуму.
+  const only = lesson?.startsWith("5") && ["send", "workers", "jobs", "retry"].includes(command) ? "5" : ONLY[command];
+  if (!only || !lesson || lesson.startsWith(only)) return;
+  throw new Stop(`Команда ${command} — для ${only.includes("-") ? `урока ${only}` : `уроков ${only}-*`}, а сейчас открыт урок ${lesson}: здесь она не нужна.`);
 }
 
 const [command, first, second, third] = process.argv.slice(2);
@@ -175,6 +180,8 @@ try {
   else if (command === "jobs") await (await import("./gauges.mjs")).showJobs();
   else if (command === "bank") await (await import("./gauges.mjs")).bank(first?.normalize("NFC"), second?.normalize("NFC"));
   else if (command === "thief") await (await import("./thief-commands.mjs")).thief(await currentLesson(), first);
+  else if (command === "pay") await (await import("./shop-commands.mjs")).pay(first?.normalize("NFC"));
+  else if (command === "send" && (await currentLesson())?.startsWith("5")) await (await import("./shop-commands.mjs")).send(process.argv.slice(3));
   else if (command === "send") await (await import("./thief-commands.mjs")).send(process.argv.slice(3));
   else if (command === "sms") await (await import("./thief-commands.mjs")).showBill();
   else if (command === "workers") await (await import("./gauges.mjs")).workers(first?.normalize("NFC"), second);
@@ -183,7 +190,7 @@ try {
   else if (command === "stays") await (await import("./gauges.mjs")).stays();
   else if (command === "selftest") {
     if (first?.normalize("NFC") === "отпечатки") console.log((await import("./sums.mjs")).countSums().join("\n"));
-    else ok = await (await import("./selftest.mjs")).selftest(/^[1234]$/.test(first) ? first : first && getLesson(first), second && Number(second), Number(third ?? 1));
+    else ok = await (await import("./selftest.mjs")).selftest(/^[12345]$/.test(first) ? first : first && getLesson(first), second && Number(second), Number(third ?? 1));
   }
   else {
     if (command && command !== "help") console.log(`Команды «${command}» нет.\n`);

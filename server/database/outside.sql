@@ -1,0 +1,64 @@
+-- База пятого практикума: учебный «Ключ» 16 мая 2033 года. Все люди, почты и цены выдуманы. Деньги — целые копейки.
+CREATE EXTENSION btree_gist;
+
+CREATE TABLE guests (
+  id integer PRIMARY KEY,
+  name text NOT NULL,
+  email text NOT NULL UNIQUE
+);
+INSERT INTO guests
+SELECT n,
+  (ARRAY['Дарья Ёлкина','Семён Ушаков','Рената Гильманова','Олег Пак','Вера Соболь','Тимур Асадов','Нина Щукина','Лев Горохов','Эльза Кох','Борис Чайка'])[(n - 1) % 10 + 1],
+  'guest' || n || '@example.com'
+FROM generate_series(1, 60) AS n;
+
+CREATE TABLE flats (
+  id integer PRIMARY KEY,
+  title text NOT NULL,
+  -- За ночь.
+  price bigint NOT NULL CHECK (price > 0)
+);
+INSERT INTO flats
+SELECT n,
+  (ARRAY['Студия у моря','Квартира на Баумана','Дом с верандой','Мансарда у парка','Лофт на набережной'])[(n - 1) % 5 + 1] || ', № ' || n,
+  (ARRAY[420000, 310000, 540000, 260000, 380000])[(n - 1) % 5 + 1]
+FROM generate_series(1, 60) AS n;
+
+CREATE TABLE bookings (
+  id integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+  flat_id integer NOT NULL REFERENCES flats (id),
+  guest_id integer NOT NULL REFERENCES guests (id),
+  -- Первая ночь и сколько их.
+  day date NOT NULL,
+  nights integer NOT NULL CHECK (nights BETWEEN 1 AND 30),
+  -- За всю поездку.
+  total bigint NOT NULL CHECK (total > 0),
+  -- waiting — ждём оплату, confirmed — подтверждена, cancelled — снята.
+  status text NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'confirmed', 'cancelled')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  -- Две живые брони одной квартиры на одну ночь база не примет.
+  CONSTRAINT one_guest_a_night EXCLUDE USING gist (flat_id WITH =, daterange(day, day + nights) WITH &&) WHERE (status <> 'cancelled')
+);
+
+CREATE SEQUENCE payment_numbers START 58117;
+CREATE TABLE payments (
+  -- Наш номер: p-58117.
+  id text PRIMARY KEY,
+  booking_id integer NOT NULL REFERENCES bookings (id),
+  amount bigint NOT NULL CHECK (amount > 0),
+  status text NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'succeeded', 'failed')),
+  -- Номер платежа у платёжного сервиса и адрес его страницы. Пусто — сервис нам ещё не ответил.
+  service_id text,
+  page text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  paid_at timestamptz
+);
+CREATE INDEX ON payments (booking_id);
+
+-- Дела поддержки: с ними программа сама не разберётся. На один платёж и одну причину — одно дело.
+CREATE TABLE cases (
+  payment_id text NOT NULL,
+  reason text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (payment_id, reason)
+);
