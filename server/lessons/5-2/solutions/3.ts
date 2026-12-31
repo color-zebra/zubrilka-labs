@@ -24,11 +24,8 @@ export async function onFailed(tx: Tx, event: PaymentEvent) {
 
 // payments/ask-service.ts
 import { transaction } from '../db/index.ts';
-
 import { paymentService } from '../service/index.ts';
-
 import { openCase } from '../support/index.ts';
-
 import { PaymentsTable } from './payments.table.ts';
 
 export async function askService(paymentId: string) {

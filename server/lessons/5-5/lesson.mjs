@@ -77,7 +77,7 @@ export default {
         if (ok(asPage)) return ["  Просят ссылку, чтобы загрузить text/html, и сервер её даёт. Ждали отказ: это не картинка."];
         const small = picture("m");
         const forSmall = (await wantLink(4, about(small))).body;
-        if ((await upload(forSmall.url, picture("m", 400_000))) === 200) return ["  Страница назвала размер 3 КБ, а загрузила по этой ссылке 400 КБ, и хранилище приняло. Так можно загрузить и сто гигабайт. Размер надо подписать."];
+        if ((await upload(forSmall.url, picture("m", 400_000))) === 200) return ["  Страница назвала размер 3 КБ, а загрузила по этой ссылке 400 КБ, и хранилище приняло. Так можно загрузить и несколько гигабайт. Размер надо подписать."];
         const huge = await wantLink(4, { ...about(small), size: 100 * 1024 * 1024 });
         if (ok(huge)) return ["  Просят ссылку на файл в сто мегабайт, и сервер её даёт. Ждали отказ: таких фотографий не бывает."];
         const bad = [asPage, huge].find(({ status }) => status >= 500);

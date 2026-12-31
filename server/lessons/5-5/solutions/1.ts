@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto';
-
 import { Refusal } from '../errors.ts';
-
 import { LINK_SECONDS } from '../times.ts';
 
 const TYPES = ['image/jpeg', 'image/png', 'image/webp'];

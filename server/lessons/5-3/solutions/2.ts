@@ -1,5 +1,4 @@
 import { BookingsTable } from '../bookings/index.ts';
-
 import { JobsTable } from '../jobs/index.ts';
 
 /** Деньги пришли, а бронь их уже не ждёт. Даты свободны — возвращаем бронь, иначе — деньги. */

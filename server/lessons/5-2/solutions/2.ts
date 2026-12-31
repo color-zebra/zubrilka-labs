@@ -7,9 +7,7 @@ export async function accept(event: PaymentEvent) {
 
 // payments/handle-next.ts
 import { transaction } from '../db/index.ts';
-
 import { EventsTable } from './events.table.ts';
-
 import { onEvent } from './on-paid.ts';
 
 export async function handleNext(): Promise<boolean> {

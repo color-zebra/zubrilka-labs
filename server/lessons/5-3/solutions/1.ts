@@ -1,9 +1,6 @@
 import { transaction } from '../db/index.ts';
-
 import { onFailed, onPaid, PaymentsTable } from '../payments/index.ts';
-
 import { paymentService } from '../service/index.ts';
-
 import { ASK_AFTER } from '../times.ts';
 
 export async function askWaiting() {
@@ -25,7 +22,6 @@ export async function askAbout(paymentId: string) {
 
 // rounds/drop-unpaid.ts
 import { PaymentsTable } from '../payments/index.ts';
-
 import { askAbout } from './ask-waiting.ts';
 
 export async function dropUnpaid() {

@@ -39,7 +39,7 @@ const HELP = `Команды лаборатории (перед каждой —
   sms              счёт от службы SMS (уроки 4-*)
   pay              книга платёжного сервиса (уроки 5-*); pay молчит — переключить: отвечает, молчит, дважды, раньше, поздно, отказывает
   later 5          прошло пять минут: брони и платежи стали старше (уроки 5-*)
-  books            две книги рядом: наши платежи и книга платёжного сервиса (с урока 5-3)
+  books            две книги рядом: наши платежи и книга платёжного сервиса (уроки 5-*)
   photos           фото квартир и файлы в хранилище (с урока 5-5)
   day              один день «Ключа»: сорок гостей и все поломки сразу (урок 5-6)
   workers          что с исполнителями; workers 2 — держать двоих; workers убить, заморозить, разбудить, остановить
@@ -157,7 +157,7 @@ async function checkPracticum(command) {
   const lesson = await currentLesson();
   if (command === "redis" && lesson && !(await loadLesson(lesson)).redis) throw new Stop(`Уроку ${lesson} Redis не нужен.`);
   // Исполнители и свой запрос нужны и пятому практикуму.
-  const only = lesson?.startsWith("5") && ["send", "workers", "jobs", "retry"].includes(command) ? "5" : ONLY[command];
+  const only = lesson?.startsWith("5") && ["send", "workers", "jobs"].includes(command) ? "5" : ONLY[command];
   if (!only || !lesson || lesson.startsWith(only)) return;
   throw new Stop(`Команда ${command} — для ${only.includes("-") ? `урока ${only}` : `уроков ${only}-*`}, а сейчас открыт урок ${lesson}: здесь она не нужна.`);
 }

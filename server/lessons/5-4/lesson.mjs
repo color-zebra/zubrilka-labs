@@ -49,6 +49,7 @@ export default {
           const booking = await book(flat, flat, { nights });
           const prices = await each(booking);
           const strange = prices.find((price) => !Number.isInteger(price));
+          if (typeof strange === "string" && /^\d+$/.test(strange)) return [`  ${story} За одну ночь сервер готов вернуть «${strange}», и это строка, а не число. Сложатся такие ночи как буквы. Приведите сумму к целому прямо в запросе: ::bigint.`];
           if (strange !== undefined) return [`  ${story} За одну ночь сервер готов вернуть ${exact(strange)}. Ждали целое число копеек.`];
           const sum = prices.reduce((a, b) => a + b, 0);
           const list = prices.map((price) => money(price)).join(" + ");

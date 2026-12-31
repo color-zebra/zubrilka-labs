@@ -300,9 +300,9 @@ export default {
         // Сумму подогнали.
         swap(["      else await openCase(", "      else if (kind === 'сумма') await tx.query('UPDATE payments SET amount = $2 WHERE id = $1', [id, amount]);\n      else await openCase("]),
         // Пропавшее сообщение тоже отдали человеку.
-        swap(["      if (kind === 'состояние') await onPaid(tx, { order: id, amount: toText(amount) });\n      else await", "      await"], ["import { toText } from '../money.ts';\n\n", ""], ["import { onPaid } from '../payments/index.ts';\n\n", ""]),
+        swap(["      if (kind === 'состояние') await onPaid(tx, { order: id, amount: toText(amount) });\n      else await", "      await"], ["import { toText } from '../money.ts';\n", ""], ["import { onPaid } from '../payments/index.ts';\n\n", ""]),
         // Нашли и записали, но никому не сказали.
-        swap(["      else await openCase(tx, id, `Сверка за ${day}: ${kind}`);\n", ""], ["import { openCase } from '../support/index.ts';\n\n", ""]),
+        swap(["      else await openCase(tx, id, `Сверка за ${day}: ${kind}`);\n", ""], ["import { openCase } from '../support/index.ts';\n", ""]),
       ],
     },
   ],

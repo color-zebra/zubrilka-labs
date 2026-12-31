@@ -1,7 +1,5 @@
 import { JobsTable } from '../jobs/index.ts';
-
 import { LettersTable } from './letters.table.ts';
-
 import { bookedText } from './texts.ts';
 
 /** Бронь подтвердили в этой же транзакции tx: записываем и письмо. Не состоится бронь — не будет и его. */
@@ -13,11 +11,8 @@ export async function writeBooked(tx: Tx, bookingId: number) {
 
 // letters/send-letter.ts
 import { transaction } from '../db/index.ts';
-
 import { mail } from '../mail/index.ts';
-
 import { LettersTable } from './letters.table.ts';
-
 import { toMail } from './texts.ts';
 
 export async function sendLetter(letterId: number) {

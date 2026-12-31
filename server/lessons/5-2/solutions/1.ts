@@ -1,5 +1,4 @@
 import { type Tx, transaction } from '../db/index.ts';
-
 import { type Payment, PaymentsTable } from './payments.table.ts';
 
 /** Гость нажал «Оплатить». Сначала своя запись, потом звонок. */

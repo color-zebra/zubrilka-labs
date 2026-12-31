@@ -19,7 +19,6 @@ export async function showPhoto(tx: Tx, photoId: number, key: string) {
 
 // photos/remove-photo.ts
 import { transaction, type Tx } from '../db/index.ts';
-
 import { JobsTable } from '../jobs/index.ts';
 
 export async function removePhoto(photoId: number) {

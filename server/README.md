@@ -91,7 +91,7 @@ http://localhost:54400/health, отладчик ждёт на `localhost:54429`.
 | `docker compose run --rm lab send POST /bookings as=guest7 flatId=2 day=2033-07-04 nights=3` | один запрос своими руками от имени гостя 7 |
 | `docker compose run --rm lab day` | один день «Ключа» в уроке 5-6: сорок гостей и все поломки сразу |
 
-Команды `jobs`, `retry` и `workers` из третьего практикума работают и здесь.
+Команды `jobs` и `workers` из третьего практикума работают и здесь.
 
 Урокам `5-*` нужны ещё три службы: платёжный сервис, хранилище файлов и ловушка для писем, вместе около 150 МБ. Поднимает их одна команда:
 `docker compose --profile outside up -d --wait`. Страница оплаты — http://localhost:54440, письма — http://localhost:54425, хранилище —

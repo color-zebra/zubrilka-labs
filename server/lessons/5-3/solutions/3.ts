@@ -19,9 +19,7 @@ export async function compare(tx: Tx, day: string): Promise<Difference[]> {
 
 // books/close-day.ts
 import { toText } from '../money.ts';
-
 import { onPaid } from '../payments/index.ts';
-
 import { openCase } from '../support/index.ts';
 
 export async function closeDay(day: string) {

@@ -1,7 +1,5 @@
 import { Refusal } from '../errors.ts';
-
 import { JobsTable } from '../jobs/index.ts';
-
 import { storage } from '../storage/index.ts';
 
 /** Страница говорит: «Готово». Верим не ей, а хранилищу, и отдаём файл на проверку. */
@@ -16,15 +14,10 @@ export async function photoReady(photoId: number) {
 
 // photos/check-photo.ts
 import { randomUUID } from 'node:crypto';
-
 import { transaction } from '../db/index.ts';
-
 import { storage } from '../storage/index.ts';
-
 import { looksLikeImage } from './looks-like-image.ts';
-
 import { PhotosTable } from './photos.table.ts';
-
 import { showPhoto } from './show-photo.ts';
 
 export async function checkPhoto(photoId: number) {

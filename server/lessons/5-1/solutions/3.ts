@@ -1,5 +1,4 @@
 import { toKopecks } from '../money.ts';
-
 import { openCase } from '../support/index.ts';
 
 export async function onPaid(tx: Tx, event: PaymentEvent) {
