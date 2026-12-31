@@ -39,6 +39,12 @@ async function heavyTrouble() {
 export default {
   title: "Смена",
   ready: "Тая уехала. Адреса прежние: http://uborka.gavan.example и https://uborka.gavan.example, машины door, app, names и new.",
+  // Лишний адрес убрали, а ноутбук помнит его ещё минуту.
+  rush: {
+    name: "ноутбук ещё помнит лишний адрес",
+    before: "# на laptop\ncurl -s -o /dev/null http://uborka.gavan.example/rooms",
+    stillRemembers: "dig +short uborka.gavan.example | grep -q '\\.30$'",
+  },
   tasks: [
     {
       async probe() {

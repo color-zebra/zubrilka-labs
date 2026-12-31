@@ -46,7 +46,7 @@ export async function selftest(only, onlyTask, times) {
   };
 
   for (const lesson of lessons.filter((name) => !only || name === only)) {
-    const { tasks } = await loadLesson(lesson);
+    const { tasks, rush } = await loadLesson(lesson);
     const solutions = tasks.map((_, index) => readSolution(lesson, index + 1));
     /** Урок с начала, прошлые задания решены эталоном. */
     const begin = async (index) => {
@@ -87,6 +87,19 @@ export async function selftest(only, onlyTask, times) {
           if (heals === "nginx") await play("# на door\nsudo cp /var/lib/lab/gavan.conf /etc/nginx/conf.d/gavan.conf\nsudo systemctl reload nginx\nsleep 1", true);
           await good();
         });
+      }
+    }
+    if (rush && !onlyTask) {
+      // Ученик починил всё подряд и сразу проверяет, а ноутбук ещё помнит, как было. Верная починка не должна получить отказ.
+      await reset(lesson);
+      await currentLesson();
+      await play(rush.before);
+      for (const solution of solutions) await play(solution, true);
+      const { code } = await student("laptop", rush.stillRemembers);
+      report(code === 0, `${lesson}: ${rush.name} — сцена устроена`, ["  Ноутбук уже всё забыл, проверять нечего."]);
+      for (const [index, task] of tasks.entries()) {
+        const { problems } = await probe(task);
+        report(problems.length === 0, `${lesson}, задание ${index + 1}: принято сразу, хотя ${rush.name}`, problems);
       }
     }
     if (!onlyTask) {
