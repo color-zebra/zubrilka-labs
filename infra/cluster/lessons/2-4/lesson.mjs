@@ -25,7 +25,7 @@ export default {
   yesterday: true,
   // База до вечера пускает и по старому паролю, и по новому. Перед проверкой — ещё и по испорченному: иначе api не поднимется,
   // и первое задание будет ждать, пока решат второе. Строгой база станет во втором.
-  outside: (checking) => base(`passwords?keep&${DAY}${checking ? BROKEN : ""}`),
+  outside: (checking) => base(`passwords?${DAY}${checking ? BROKEN : ""}`),
   tasks: [
     {
       note: "Смотрю на скидку, потом меняю её в файле и запускаю deploy.sh. Это до полутора минут…",
@@ -106,7 +106,7 @@ export default {
         const answers = [];
         for (let i = 0; i < 10; i += 1) answers.push(await book());
         const bad = answers.filter(({ status }) => status !== 201);
-        await base(`passwords?keep&${DAY}${BROKEN}`);
+        await base(`passwords?${DAY}${BROKEN}`);
         if (bad.length > 0) return `Старый пароль базы выключили. Гости отправили десять броней, не принято ${bad.length}: ${describe(bad[0])}.`;
         if (ok === null) return "Старый пароль базы выключили. Брони пока принимаются, но работают не все копии api.";
         return null;

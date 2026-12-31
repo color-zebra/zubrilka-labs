@@ -6,7 +6,8 @@ const PRICE = setting("PRICE_URL");
 const CART = setting("CART_URL");
 const get = async (url) => {
   const { hostname } = new URL(url);
-  const response = await fetch(url, { signal: AbortSignal.timeout(3000) }).catch((error) => {
+  // Каждый раз новое соединение: в старом запрос теряется, если копия закрылась в ту же миллисекунду.
+  const response = await fetch(url, { headers: { connection: "close" }, signal: AbortSignal.timeout(3000) }).catch((error) => {
     throw new Error(`${hostname} не отвечает: ${error.cause?.code ?? error.message}`);
   });
   if (!response.ok) throw new Error(`${hostname} ответил ${response.status}`);

@@ -137,10 +137,10 @@ export default {
       async probe() {
         const whole = async () => (await Promise.all(["site", "api", "price"].map((app) => copies(app)))).every((list) => list.length > 0 && list.every(({ ready }) => ready));
         if ((await until(whole, 70_000, 1000)) === null || (await visit("/")).status !== 200) return "Сайт не открывается ещё до ночи, проверять рано.";
-        const { answers, bad, ...result } = await nightWithGuests();
+        const { answers, bad, last, ...result } = await nightWithGuests();
         if (bad.length > 0) {
           const times = bad.map(({ at }) => at);
-          return `Пока облако освобождало узел, гости открывали страницу ${answers.length} раз и ${bad.length} раз увидели ошибку или страницу без цен. Сайт не работал ${Math.round((Math.max(...times) - Math.min(...times)) / 1000)} с.`;
+          return `Пока облако освобождало узел, гости открывали страницу ${answers.length} раз и ${bad.length} раз увидели ошибку или страницу без цен. Сайт не работал ${Math.round((Math.max(...times) - Math.min(...times)) / 1000)} с. Последний увидел вот что: ${last}.`;
         }
         if (!result.done) return `Гости ничего не заметили. Но ночь не кончилась: за ${result.seconds} секунд облако так и не смогло выселить ${result.left.join(", ")}.`;
         return null;

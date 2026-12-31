@@ -77,9 +77,9 @@ manifests/scaling.yaml
 +          averageUtilization: 20` },
       ],
       right: [
-        { name: "заявка как у соседей", edit: `manifests/price.yaml
+        { name: "заявка вдвое меньше", edit: `manifests/price.yaml
              requests:
-+              cpu: 100m
++              cpu: 50m
                memory: 64Mi` },
         { name: "цель в тысячных ядра, а не в процентах", edit: `manifests/scaling.yaml
      name: price
@@ -132,7 +132,7 @@ manifests/scaling.yaml
       ],
     },
     {
-      note: "Пускаю вдвое больше гостей к api и посреди потока заменяю копии, это до двух минут…",
+      note: "Пускаю гостей к api, 110 запросов в секунду, и посреди потока заменяю копии, это до двух минут…",
       async probe() {
         if ((await visit(FLOWS.api)).status !== 200) return "Свободные места не открываются, пускать гостей рано.";
         await base("forget");
@@ -148,8 +148,8 @@ manifests/scaling.yaml
         });
         const { refused, peak } = await base("state");
         const count = await readyOf("api");
-        if (refused > 0) return `Копий api стало ${count}, и база отказала ${refused} раз: «соединений больше нет».`;
-        if (peak > FOR_API) return `База никому не отказала, но программы заняли ${peak} соединений из 60. Бухгалтерии нужно десять, и столько уже не осталось.`;
+        if (refused > 0) return `Рабочих копий api — ${count}, а на время замены их ещё больше. Соединений не хватило, и база отказала ${refused} раз: «соединений больше нет».`;
+        if (peak > FOR_API) return `База никому не отказала, но во время замены копий программы заняли ${peak} соединений из 60. Бухгалтерии нужно десять, и столько уже не осталось.`;
         if (share(last) > 3) return `Соединений хватило. Но копий api ${count}, и они не справляются: ошибку видят ${share(last)} % гостей.`;
         return null;
       },
@@ -171,6 +171,17 @@ manifests/scaling.yaml
 +              value: "10"` },
       ],
       right: [
+        { name: "семь копий, замена по одной", edit: `manifests/scaling.yaml
+-  maxReplicas: 20
++  maxReplicas: 7
+
+manifests/api.yaml
+   name: api
+ spec:
++  strategy:
++    rollingUpdate:
++      maxSurge: 0
++      maxUnavailable: 1` },
         { name: "копиям дали по два соединения", edit: `manifests/api.yaml
 -              value: "5"
 +              value: "2"

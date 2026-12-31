@@ -66,7 +66,7 @@ async function check(lesson, taskArg) {
       console.log(`${number}. Верно.`);
     }
   }
-  // Снаружи всё снова как в начале урока: ученик продолжает искать руками.
+  // Снаружи всё снова как в начале урока. Кто поднялся только ради проверки, теперь честно не готов.
   await config.outside?.(false);
   if (numbers.length > 1) console.log(`\nРешено ${solved} из ${numbers.length}.`);
   return solved === numbers.length;
@@ -92,9 +92,9 @@ try {
   } else if (command === "night") {
     await doctor();
     console.log("Ночь. Облако просит всех уйти с узла, это до двух минут…");
-    const { done, left, seconds, answers, bad } = await nightWithGuests();
-    console.log(done ? `Утро. Узел освобождали ${seconds} секунд.` : `Прошло ${seconds} секунд, а узел не освободился: ${left.join(", ")} выселить не дают.`);
-    console.log(`Гости открывали главную страницу ${answers.length} раз, ошибку или страницу без цен увидели ${bad.length}.`);
+    const { done, left, seconds, answers, bad, last } = await nightWithGuests();
+    console.log(done ? `Утро. Узел освобождали ${seconds} с.` : `Прошло ${seconds} с, а узел не освободился: ${left.join(", ")} выселить не дают.`);
+    console.log(`Гости открывали главную страницу ${answers.length} раз, ошибку или страницу без цен увидели ${bad.length}.${last ? `\nПоследний увидел вот что: ${last}` : ""}`);
   } else if (command === "selftest") {
     await doctor();
     ok = await (await import("./selftest.mjs")).selftest(first && getLesson(first), second && Number(second), Number(third ?? 1));
