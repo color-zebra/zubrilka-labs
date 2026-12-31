@@ -1,0 +1,45 @@
+# Дело photos-gone: хозяин имён, посредники, старая и новая машина с фотографиями, сайт и гости. Запускает capture/capture.mjs.
+# Наружу портов нет. У каждой машины служебный адрес в сети стенда, а «настоящие» адреса она держит у себя, и ведут к ним маршруты.
+name: zubrilka-s20c
+
+x-machine: &machine
+  image: zubrilka-s20c
+  pull_policy: never
+  init: true
+  stop_grace_period: 1s
+  cap_add: [NET_ADMIN]
+  environment: &clock
+    LD_PRELOAD: /usr/lib/faketime.so
+    FAKETIME: "${CLOCK:-+0s}"
+    FAKETIME_DONT_FAKE_MONOTONIC: "1"
+    TZ: Europe/Moscow
+    WORLD: "${WORLD:-real}"
+    ROAD: "${ROAD:-10.91.7}"
+    ROAD6: "${ROAD6:-7}"
+  volumes: &volumes [".:/stand:ro", "keys:/keys:ro"]
+
+services:
+  keys:
+    <<: *machine
+    build: ../image
+    command: ["bash", "/stand/keys.sh"]
+    volumes: [".:/stand:ro", "keys:/keys"]
+    network_mode: none
+    cap_add: []
+  names: { <<: *machine, hostname: ns1, command: ["bash", "/stand/machine.sh", "names"], networks: { road: { ipv4_address: "${ROAD:-10.91.7}.53", ipv6_address: "fd91:${ROAD6:-7}::53" } } }
+  resolvers: { <<: *machine, hostname: resolvers, command: ["bash", "/stand/machine.sh", "resolvers"], networks: { road: { ipv4_address: "${ROAD:-10.91.7}.54", ipv6_address: "fd91:${ROAD6:-7}::54" } } }
+  old: { <<: *machine, hostname: foto-old, mem_limit: 4g, command: ["bash", "/stand/machine.sh", "old"], networks: { road: { ipv4_address: "${ROAD:-10.91.7}.10", ipv6_address: "fd91:${ROAD6:-7}::10" } } }
+  files: { <<: *machine, hostname: files, mem_limit: 4g, command: ["bash", "/stand/machine.sh", "files"], networks: { road: { ipv4_address: "${ROAD:-10.91.7}.20", ipv6_address: "fd91:${ROAD6:-7}::20" } } }
+  site: { <<: *machine, hostname: site, command: ["bash", "/stand/machine.sh", "site"], networks: { road: { ipv4_address: "${ROAD:-10.91.7}.30", ipv6_address: "fd91:${ROAD6:-7}::30" } } }
+  guests: { <<: *machine, hostname: guests, sysctls: { net.ipv6.ip_nonlocal_bind: 1 }, command: ["bash", "/stand/machine.sh", "guests"], volumes: [".:/stand:ro", "keys:/keys:ro", "${OUT:-./out}:/out"], networks: { road: { ipv4_address: "${ROAD:-10.91.7}.100", ipv6_address: "fd91:${ROAD6:-7}::100" } } }
+  # Ноутбук дежурного в офисе и телефон в мобильной сети: с них смотрят команды.
+  office: { <<: *machine, hostname: office, command: ["bash", "/stand/machine.sh", "office"], networks: { road: { ipv4_address: "${ROAD:-10.91.7}.101", ipv6_address: "fd91:${ROAD6:-7}::101" } } }
+  phone: { <<: *machine, hostname: phone, command: ["bash", "/stand/machine.sh", "phone"], networks: { road: { ipv4_address: "${ROAD:-10.91.7}.102", ipv6_address: "fd91:${ROAD6:-7}::102" } } }
+
+volumes:
+  keys:
+
+networks:
+  road:
+    enable_ipv6: true
+    ipam: { config: [{ subnet: "${ROAD:-10.91.7}.0/24" }, { subnet: "fd91:${ROAD6:-7}::/64" }] }
