@@ -88,7 +88,7 @@ http://localhost:54400/health, отладчик ждёт на `localhost:54429`.
 | `docker compose run --rm lab later 5` | прошло пять минут: все брони и платежи стали старше |
 | `docker compose run --rm lab books` | две книги рядом: наши платежи и книга сервиса |
 | `docker compose run --rm lab photos` | фото квартир в базе и файлы в хранилище, с урока 5-5 |
-| `docker compose run --rm lab send POST /bookings as=guest7 apartment=7` | один запрос своими руками от имени гостя 7 |
+| `docker compose run --rm lab send POST /bookings as=guest7 flatId=2 day=2033-07-04 nights=3` | один запрос своими руками от имени гостя 7 |
 | `docker compose run --rm lab day` | один день «Ключа» в уроке 5-6: сорок гостей и все поломки сразу |
 
 Команды `jobs`, `retry` и `workers` из третьего практикума работают и здесь.

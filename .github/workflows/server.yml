@@ -136,7 +136,7 @@ jobs:
           docker compose run --rm lab start 5-1
           curl --fail --silent http://localhost:54400/health
           curl --fail --silent http://localhost:54440/health
-          docker compose run --rm lab send POST /bookings as=guest7 apartment=7
+          docker compose run --rm lab send POST /bookings as=guest7 flatId=2 day=2033-07-04 nights=3
           docker compose run --rm lab pay
           docker compose run --rm lab pay дважды
           docker compose run --rm lab pay отвечает
