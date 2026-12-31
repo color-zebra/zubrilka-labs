@@ -18,6 +18,8 @@ const psql = (text) => compose(["exec", "-T", "postgres", "psql", "-X", "-U", "p
 /** Программа в отдельном контейнере. lead — сколько она поднимается: журнал должен начаться в названный миг. */
 const program = (at, ...args) => compose(["run", "--rm", "-T", "recorder", "node", "/stand/app/start.mjs", ...args], { at, lead: 2500 });
 
+// Образ у всех программ стенда один — собираем его заранее (почему — в capture.mjs).
+compose(["build", "server-1"]);
 compose(["down", "-v"]);
 compose(["up", "-d", "--wait", "postgres", "redis"]);
 compose(["exec", "-T", "postgres", "psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "klyuch"], { input: readFileSync(join(cwd, "capture/days/reports.sql"), "utf8") });

@@ -36,6 +36,8 @@ async function moment(at, programs, { fresh = true } = {}) {
 }
 
 for (const file of ["reader.log", "calendars.log", "unpaid.log"]) save(file, "");
+// Образ у всех программ стенда один — собираем его заранее (почему — в capture.mjs).
+compose(["build", "server-1"]);
 compose(["down", "-v"]);
 compose(["up", "-d", "--wait", "postgres", "redis"]);
 const cert = compose(["exec", "-T", "postgres", "openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "3650",

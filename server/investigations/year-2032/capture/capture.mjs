@@ -16,6 +16,10 @@ const out = resolve(to, name);
 mkdirSync(out, { recursive: true });
 const copies = ["server-1", "server-2", "server-3", "server-4"];
 
+// Образ у всех копий один — собираем его заранее и один раз. Иначе на машине без образа четыре копии собирали бы его
+// одновременно, и съёмка падала бы: «image already exists». Сборка идёт до отсчёта: в срок подготовки она не укладывается.
+execFileSync("docker", ["compose", "build", "server-1"], { cwd, stdio: "inherit" });
+
 /** От запуска до начала записи: поднять копии и прогреть. */
 const PREPARE = 60_000;
 const start = Date.now() + PREPARE;

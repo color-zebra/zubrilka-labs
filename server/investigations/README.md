@@ -61,7 +61,6 @@ docker compose down -v
 
 ```bash
 cd year-2032
-docker compose build server-1
 node capture/capture.mjs bank ./out             # 81 минута; hall — 130. Короткие пробы: bank-smoke, hall-smoke
 node capture/pack.mjs still-approves ./out/bank
 node capture/report.mjs ./out                   # полминуты
