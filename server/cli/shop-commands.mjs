@@ -81,6 +81,13 @@ export async function books() {
   console.log(last ? `\nПоследняя сверка: день ${last.day}, платежей в отчёте ${last.payments}, расхождений ${last.differences}.` : `\nСверки ещё не было. Сверить сегодняшний день: lab send POST /books/${today}`);
 }
 
+/** Дела, которые сервер завёл для поддержки. */
+export async function cases() {
+  const rows = await query("SELECT payment_id, reason FROM cases ORDER BY created_at");
+  if (!rows.length) return console.log("У поддержки дел нет.");
+  table([["платёж", "в чём дело"], ...rows.map(({ payment_id, reason }) => [payment_id, reason])]);
+}
+
 const PHOTO = { waiting: "ждём файл", checking: "проверяем", shown: "видят гости", gone: "удалено" };
 /** Что записано о фото и что на самом деле лежит в хранилище. */
 export async function photos() {
@@ -94,7 +101,7 @@ export async function photos() {
   const size = (key) => files.find((file) => file.key === key)?.size;
   table([["фото", "квартира", "байт", "что записано", "файл"],
     ...rows.map(({ id, flat_id, key, status }) => [id, flat_id, size(key) ?? "файла нет", PHOTO[status], key]),
-    ...files.filter(({ key }) => !rows.some((row) => row.key === key)).map(({ key, size: bytes }) => ["—", "—", bytes, kept.has(key) ? "снимок «Осмотра»" : "ничей: записи нет", key])]);
+    ...files.filter(({ key }) => !rows.some((row) => row.key === key)).map(({ key, size: bytes }) => ["—", "—", bytes, kept.has(key) ? "снимок «Осмотра»" : key.startsWith("trash/") ? "в корзине" : "ничей: записи нет", key])]);
 }
 
 const HOW = "Например: lab send POST /bookings/1/pay amount=100";

@@ -145,6 +145,7 @@ jobs:
           docker compose run --rm lab start 5-3
           docker compose run --rm lab later 5
           docker compose run --rm lab books
+          docker compose run --rm lab cases
           docker compose run --rm lab jobs
           docker compose run --rm lab workers
           docker compose run --rm lab start 5-5

@@ -1,5 +1,6 @@
 // Хранилище урока 5-5 глазами проверки и команды lab photos. Обращения к S3 — те же, что у сервера ученика: они готовые, и чинить их не просят.
 import { request } from "node:http";
+import { query } from "./db.mjs";
 import { STORAGE, Stop } from "./world.mjs";
 
 process.env.STORAGE_URL = STORAGE;
@@ -23,6 +24,14 @@ export async function cleanStorage() {
   await Promise.all(files.map(({ key }) => storage.remove(key)));
   const response = await fetch(sign("PUT", STORAGE, "/photos", 60, { params: { cors: "" } }), { method: "PUT", body: CORS });
   if (!response.ok) throw new Error(`Хранилище не приняло CORS: ${response.status} ${await response.text()}`);
+}
+
+/** Урок 5-5 начинается не с пустого места: чужой уборке есть что найти и есть что испортить. */
+export async function seedStorage() {
+  const picture = Buffer.concat([Buffer.from("ffd8ffe000104a46", "hex"), Buffer.from("старая кухня")]);
+  await putFile("flats/9/old-kitchen", picture);
+  await putFile("inspections/7/bedroom", picture);
+  await query("INSERT INTO inspection_photos (booking_id, key) VALUES (7, 'inspections/7/bedroom') ON CONFLICT DO NOTHING");
 }
 
 /**

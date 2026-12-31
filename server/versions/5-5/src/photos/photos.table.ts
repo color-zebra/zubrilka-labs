@@ -48,10 +48,10 @@ export class PhotosTable {
     return rowCount === 1;
   }
 
-  /** Показать гостям. key — если файл теперь лежит под другим именем. */
+  /** Показать гостям. key — если файл теперь лежит под другим именем. Удалённое, пока его проверяли, не вернётся. */
   async show(id: number, key?: string) {
     await this.tx.query(
-      "UPDATE photos SET status = 'shown', key = coalesce($2, key) WHERE id = $1", [id, key],
+      "UPDATE photos SET status = 'shown', key = coalesce($2, key) WHERE id = $1 AND status <> 'gone'", [id, key],
     );
   }
 

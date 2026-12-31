@@ -40,6 +40,7 @@ const HELP = `Команды лаборатории (перед каждой —
   pay              книга платёжного сервиса (уроки 5-*); pay молчит — переключить: отвечает, молчит, дважды, раньше, поздно, отказывает
   later 5          прошло пять минут: брони и платежи стали старше (уроки 5-*)
   books            две книги рядом: наши платежи и книга платёжного сервиса (уроки 5-*)
+  cases            дела, которые сервер завёл для поддержки (уроки 5-*)
   photos           фото квартир и файлы в хранилище (с урока 5-5)
   day              один день «Ключа»: сорок гостей и все поломки сразу (урок 5-6)
   workers          что с исполнителями; workers 2 — держать двоих; workers убить, заморозить, разбудить, остановить
@@ -57,6 +58,8 @@ function getTask({ tasks }, value) {
   throw new Stop(`Назовите номер задания: от 1 до ${tasks.length}.`);
 }
 
+const fillStorage = async (lesson) => lesson === "5-5" && (await import("./storage.mjs")).seedStorage();
+
 async function open(lesson) {
   // Сначала очередь: не поднят Redis — скажем сразу и ничего не тронем.
   const config = await loadLesson(lesson);
@@ -65,6 +68,7 @@ async function open(lesson) {
   if (hasWorkers(lesson)) await calm();
   await cleanQueue(config);
   await openDatabase(lesson, console.log);
+  await fillStorage(lesson);
   await neighbors("reset", {}).catch(() => {});
   const saved = putCode(lesson);
   if (saved) console.log(`Ваш прежний код сервера сохранён: workspace/${saved}`);
@@ -114,6 +118,7 @@ async function check(lesson, taskArg) {
     await cleanQueue(config);
     await cleanOutside(lesson);
     await openDatabase(lesson);
+    await fillStorage(lesson);
     await freshServer();
   }
   return solved === numbers.length;
@@ -152,7 +157,7 @@ async function stopServer() {
 }
 
 /** Приборы нужны, когда сервер болеет, сборка и тесты — когда он считает не то, а задания и банк — когда теряет дела. */
-const ONLY = { load: "1", profile: "1", heap: "1", build: "2", test: "2", checkout: "3", release: "3", jobs: "3", retry: "3", bank: "3", workers: "3", queue: "3-5", thief: "4", send: "4", sms: "4", stay: "3-6", stays: "3-6", locks: "3-6", pay: "5", later: "5", books: "5", photos: "5", day: "5-6" };
+const ONLY = { load: "1", profile: "1", heap: "1", build: "2", test: "2", checkout: "3", release: "3", jobs: "3", retry: "3", bank: "3", workers: "3", queue: "3-5", thief: "4", send: "4", sms: "4", stay: "3-6", stays: "3-6", locks: "3-6", pay: "5", later: "5", books: "5", cases: "5", photos: "5", day: "5-6" };
 async function checkPracticum(command) {
   const lesson = await currentLesson();
   if (command === "redis" && lesson && !(await loadLesson(lesson)).redis) throw new Stop(`Уроку ${lesson} Redis не нужен.`);
@@ -196,6 +201,7 @@ try {
   else if (command === "pay") await (await import("./shop-commands.mjs")).pay(first?.normalize("NFC"));
   else if (command === "later") await (await import("./shop-commands.mjs")).later(first);
   else if (command === "books") await (await import("./shop-commands.mjs")).books();
+  else if (command === "cases") await (await import("./shop-commands.mjs")).cases();
   else if (command === "photos") await (await import("./shop-commands.mjs")).photos();
   else if (command === "day") ok = await runDay();
   else if (command === "send" && (await currentLesson())?.startsWith("5")) await (await import("./shop-commands.mjs")).send(process.argv.slice(3));
