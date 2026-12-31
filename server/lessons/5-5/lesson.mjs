@@ -1,7 +1,8 @@
-import { query } from "../../cli/db.mjs";
+import { query, withDb } from "../../cli/db.mjs";
 import { whileFailing } from "../../cli/design.mjs";
 import { ask, get, keeper, post } from "../../cli/http.mjs";
 import { until } from "../../cli/measure.mjs";
+import { waitingForLock } from "../../cli/queues.mjs";
 import { ok, said } from "../../cli/shop.mjs";
 import { putFile, storage, upload } from "../../cli/storage.mjs";
 import { SERVER_HOST, sleep } from "../../cli/world.mjs";
@@ -21,6 +22,24 @@ async function open(address) {
 }
 const markOf = (bytes) => (bytes ? String.fromCharCode(bytes.at(-1)) : "нет файла");
 const count = (flat, wanted, ms = 6000) => until(async () => (await shown(flat)).length === wanted, ms);
+
+/** Фото удаляют, пока исполнитель его проверяет: строка заперта, в очереди к ней первым стоит хозяин, вторым — исполнитель. Вернулось ли оно к гостям. */
+async function returned() {
+  await keeper("POST /workers?count=0");
+  const late = await add(6, picture("L"));
+  if (typeof late === "string") throw new Error(late.trim());
+  await withDb(async (db) => {
+    await db.query("BEGIN");
+    await db.query("SELECT 1 FROM photos WHERE id = $1 FOR UPDATE", [late.id]);
+    const removed = ask("DELETE", `/photos/${late.id}`);
+    await until(async () => (await waitingForLock("server")) > 0, 3000, 20);
+    await keeper("POST /workers?count=1");
+    await until(async () => (await waitingForLock("worker")) > 0, 6000, 20);
+    await db.query("COMMIT");
+    await removed;
+  });
+  return until(async () => (await shown(6)).length > 0, 2000);
+}
 
 /** Хозяин загружает фото от начала до конца. Возвращает { id, url } или замечание строкой. */
 async function add(flat, bytes, file = {}, path = `/flats/${flat}/photos`) {
@@ -237,6 +256,7 @@ export default {
         if (square) return ["  Хозяин удаляет фото, а база споткнулась посередине. Файла уже нет, а строка осталась, и гости видят пустой квадрат."];
         await remove(first);
         const rest = (await sees()).join("");
+        if (rest === "N" && (await returned())) return ["  Хозяин удалил фото, пока исполнитель его проверял. Проверка закончилась, и гости увидели удалённое фото."];
         return [rest === "N" ? null : `  Из трёх фото удалили первое и последнее. Ждали, что гости увидят N, а они видят ${rest || "пустую страницу"}.`];
       },
       wrong: [
@@ -254,6 +274,8 @@ export default {
         swap(["  await transaction((tx) => hide(tx, photoId));\n", "  const photo = await transaction((tx) => new PhotosTable(tx).find(photoId));\n  if (!photo) return;\n  await storage.remove(photo.key);\n  await transaction((tx) => new PhotosTable(tx).delete(photoId));\n"]),
         // Строку удалили, а файл убрать некому.
         swap(["  await transaction((tx) => hide(tx, photoId));\n", "  await transaction((tx) => new PhotosTable(tx).delete(photoId));\n"]),
+        // Проверка показывает фото, не глядя, что его уже удалили.
+        (solution) => `${solution.trim()}\n\n// photos/photos.table.ts\nasync show(id: number, key?: string) {\n  await this.tx.query("UPDATE photos SET status = 'shown', key = coalesce($2, key) WHERE id = $1", [id, key]);\n}\n`,
         // Спрячет исполнитель, когда дойдут руки.
         swap(["  await new PhotosTable(tx).markGone(photoId);\n  await new JobsTable", "  await new JobsTable"], ["  if (photo?.status !== 'gone') return;\n", "  if (!photo) return;\n"]),
       ],

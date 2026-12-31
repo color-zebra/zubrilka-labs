@@ -106,7 +106,7 @@ export default {
         for (const [story, how] of TRICKS) {
           const reply = await tell(event, how);
           if (ok(reply)) return [`  ${story}, и сервер ответил ${said(reply)}. ${(await bookingOf(target.booking.id)).status === "confirmed" ? "Бронь подтверждена без денег." : "Такое сообщение надо отвергнуть."}`];
-          if (reply.status === 0 || reply.status >= 500) return [`  ${story}, и сервер сломался: ${said(reply)}. Ждали спокойный отказ, 401. На ошибку 500 платёжный сервис присылал бы сообщение снова целые сутки.`];
+          if (reply.status === 0 || reply.status >= 500) return [`  ${story}, и сервер сломался: ${said(reply)}. Ждали спокойный отказ, 401: чужое сообщение — не поломка сервера.`];
           const { status } = await bookingOf(target.booking.id);
           if (status !== "waiting") return [`  ${story}. Сервер ответил ${said(reply)}, но бронь подтвердил.`];
         }
