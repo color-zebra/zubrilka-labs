@@ -51,7 +51,10 @@ docker compose down -v
 | `year-2032/database/init.sql` | Три компании, 489 сотрудников, 588 поездок и 6000 гостей |
 | `year-2032/capture/days/` | Кто и что делал в этот день: `bank` — 29 апреля, `hall` — 5 августа |
 | `year-2032/capture/catalog.mjs` | Каталог банка: раз в сорок минут присылает перемены и ведёт свой журнал |
-| `still-approves/`, `hall-locked/` | Дела: сырой вывод и программа, которая считает из него таблицы |
+| `year-2032/capture/report.mjs` | Месячные отчёты компаний за март и апрель и смена ролей между ними |
+| `year-2032/capture/calendars.mjs` | Чтение чужих календарей со 2 по 24 августа: у каждого часа свои часы |
+| `year-2032/capture/sites.mjs` | Другие сайты, где хозяева сдают те же квартиры: отдают календари по https |
+| `still-approves/`, `hall-locked/`, `short-report/`, `nobody-comes/` | Дела: сырой вывод и программа, которая считает из него таблицы |
 
 Люди в сценариях ведут себя одинаково при каждом прогоне: случайные числа начинаются с `seed`. Номера запросов и сессий каждый раз
 новые.
@@ -61,8 +64,15 @@ cd year-2032
 docker compose build server-1
 node capture/capture.mjs bank ./out             # 81 минута; hall — 130. Короткие пробы: bank-smoke, hall-smoke
 node capture/pack.mjs still-approves ./out/bank
+node capture/report.mjs ./out                   # полминуты
+node capture/pack.mjs short-report ./out/report
+node capture/calendars.mjs ./out                # около десяти минут
+node capture/pack.mjs nobody-comes ./out/calendars
 docker compose down -v
 ```
+
+Программа, которая ходит по чужим ссылкам, живёт в сети `outside` с «наружными» адресами `198.51.100.0/24`: они отведены под
+примеры. Заняты — назовите другие в `OUTSIDE_SUBNET`. Сертификат для чужих сайтов съёмка делает сама при каждом прогоне.
 
 Два дела можно снимать рядом, если дать второму своё имя: `COMPOSE_PROJECT_NAME=<имя> node capture/capture.mjs hall ./out`.
 

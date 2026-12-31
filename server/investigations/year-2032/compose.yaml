@@ -59,6 +59,43 @@ services:
     hostname: jobs-1
     environment: { <<: *environment, PGUSER: postgres }
     volumes: ["../../app:/app:ro", ".:/stand:ro", "${OUT:-./out}:/out"]
+    networks: [default, door]
+
+  # Программа, которая ходит по чужим ссылкам: ни базы, ни копий сайта она не видит. К ней приходят через door.
+  reader:
+    <<: *copy
+    hostname: reader-1
+    profiles: [calendars]
+    command: ["node", "/stand/app/start.mjs", "calendar-reader.js"]
+    environment: { CLOCK_SHIFT: "${CLOCK_SHIFT:-0}", NODE_EXTRA_CA_CERTS: /cert/cert.pem }
+    volumes: ["../../app:/app:ro", ".:/stand:ro", "${OUT:-./out}/cert:/cert:ro"]
+    depends_on: []
+    networks: [door, outside]
+
+  # Другие сайты: четыре имени на одной машине, адрес у них «наружный».
+  sites:
+    image: zubrilka-s16c
+    init: true
+    profiles: [calendars]
+    command: ["node", "/stand/capture/sites.mjs"]
+    environment: { CLOCK_SHIFT: "${CLOCK_SHIFT:-0}" }
+    volumes: [".:/stand:ro", "${OUT:-./out}/cert:/cert:ro"]
+    networks:
+      outside:
+        aliases: [bereg.example, nochleg.example, domosed.example, files.domosed.example, tihiy-dom.example, cal.tihiy-dom.example]
+
+  # Компьютер дежурного: открывает чужие ссылки снаружи, как обычный человек.
+  laptop:
+    image: nginxinc/nginx-unprivileged@sha256:65e3e85dbaed8ba248841d9d58a899b6197106c23cb0ff1a132b7bfe0547e4c0
+    profiles: [tools]
+    entrypoint: []
+    environment: { CURL_CA_BUNDLE: /cert/cert.pem }
+    volumes: ["${OUT:-./out}/cert:/cert"]
+    networks: [outside]
+
+networks:
+  door: { internal: true }
+  outside: { ipam: { config: [{ subnet: "${OUTSIDE_SUBNET:-198.51.100.0/24}" }] } }
 
 volumes:
   data:
