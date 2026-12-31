@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: tours-settings }
+data:
+  CURRENCY: "₸"
+  DISCOUNT: "0"
+  API_URL: "http://api"
+  PRICE_URL: "http://price"
+  PHONES_URL: "http://phones.outside"
+  BASE_HOST: "base.outside"
+---
+apiVersion: v1
+kind: Secret
+metadata: { name: base-password }
+stringData:
+  BASE_PASSWORD: "morskoy-briz"

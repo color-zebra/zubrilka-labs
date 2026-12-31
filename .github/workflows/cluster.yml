@@ -1,0 +1,53 @@
+name: Поломки в Kubernetes
+
+on:
+  push:
+    paths: [infra/cluster/**, .github/workflows/cluster.yml]
+  pull_request:
+    paths: [infra/cluster/**, .github/workflows/cluster.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cluster-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: infra/cluster
+    steps:
+      - uses: actions/checkout@v4
+      - name: Собрать и поднять
+        run: |
+          start=$(date +%s)
+          docker compose build
+          echo "Сборка: $(($(date +%s) - start)) с" >>/tmp/said.txt
+          start=$(date +%s)
+          docker compose up -d
+          timeout 180 sh -c 'until [ "$(docker compose exec -T laptop kubectl get pods -A --no-headers 2>/dev/null | grep -c 1/1)" = 4 ]; do sleep 1; done'
+          echo "Запуск: $(($(date +%s) - start)) с, ядер $(nproc), Docker $(docker version --format '{{.Server.Version}}'), cgroup $(docker info --format '{{.CgroupVersion}}')" >>/tmp/said.txt
+      - name: Проба
+        run: |
+          timeout 600 docker compose exec -T laptop bash /usr/lib/lab/cli/probe.sh 2>&1 | grep -v "No resources" | tee -a /tmp/said.txt
+          docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | tee -a /tmp/said.txt
+          docker images --format '{{.Repository}} {{.Size}}' | grep zubrilka | tee -a /tmp/said.txt
+          ls -ln tours | tee -a /tmp/said.txt
+      # Журнал задания виден только после входа, а примечания — всем.
+      - name: Что вышло
+        if: always()
+        run: |
+          docker compose ps -a >>/tmp/said.txt
+          echo "::notice::$(head -c 3800 /tmp/said.txt | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+      - name: Журнал кластера
+        if: failure()
+        run: docker compose logs --tail 80 cluster

@@ -4,3 +4,7 @@ db/workspace/*
 infra/.env
 # Своя сеть для урока 4-4, если 203.0.113.x занята
 server/.env
+# Папка ученика и настройки лаборатории «Поломки в Kubernetes»
+infra/cluster/tours/*
+!infra/cluster/tours/.gitkeep
+infra/cluster/.env

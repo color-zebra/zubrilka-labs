@@ -1,0 +1,35 @@
+name: zubrilka-cluster
+
+# Два контейнера. laptop — ноутбук дежурного: в нём вы и работаете. cluster — весь Kubernetes целиком, одна машина.
+services:
+  laptop:
+    build: { context: ., dockerfile: image/laptop.Dockerfile }
+    hostname: laptop
+    working_dir: /home/duty/tours
+    init: true
+    command: ["node", "/usr/lib/lab/cli/registry.mjs"]
+    restart: unless-stopped
+    environment: { HOME: /home/duty, KUBECONFIG: /keys/kubeconfig }
+    volumes:
+      - .:/usr/lib/lab:ro
+      - keys:/keys:ro
+      # Единственная общая папка с вашим компьютером: файлы «Экскурсий», которые вы чините.
+      - ./tours:/home/duty/tours
+
+  cluster:
+    build: { context: ., dockerfile: image/cluster.Dockerfile }
+    hostname: node-1
+    # Kubernetes сам создаёт контейнеры и сетевые правила, и без этого права не запускается. С вашего компьютера
+    # этот контейнер не получает ничего: ни папок, ни доступа к Docker.
+    privileged: true
+    cgroup: private
+    depends_on: [laptop]
+    restart: unless-stopped
+    tmpfs: [/run, /var/run]
+    environment: { GOGC: "50", GOMEMLIMIT: 350MiB }
+    volumes: ["keys:/keys"]
+    ports: ["127.0.0.1:${LAB_PORT:-54900}:80"]
+    networks: { default: { aliases: [tours.example] } }
+
+volumes:
+  keys:

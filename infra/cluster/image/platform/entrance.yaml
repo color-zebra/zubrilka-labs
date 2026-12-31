@@ -1,0 +1,47 @@
+# Вход в кластер. В жизни его ставят из чарта; здесь — то же самое, но одним коротким файлом.
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: traefik, namespace: kube-system }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: traefik }
+rules:
+  - { apiGroups: [""], resources: [services, secrets, nodes], verbs: [get, list, watch] }
+  - { apiGroups: [discovery.k8s.io], resources: [endpointslices], verbs: [list, watch] }
+  - { apiGroups: [networking.k8s.io], resources: [ingresses, ingressclasses], verbs: [get, list, watch] }
+  - { apiGroups: [networking.k8s.io], resources: [ingresses/status], verbs: [update] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: traefik }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: traefik }
+subjects: [{ kind: ServiceAccount, name: traefik, namespace: kube-system }]
+---
+apiVersion: networking.k8s.io/v1
+kind: IngressClass
+metadata: { name: traefik, annotations: { ingressclass.kubernetes.io/is-default-class: "true" } }
+spec: { controller: traefik.io/ingress-controller }
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: { name: traefik, namespace: kube-system }
+spec:
+  selector: { matchLabels: { app: traefik } }
+  template:
+    metadata: { labels: { app: traefik } }
+    spec:
+      serviceAccountName: traefik
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      tolerations: [{ operator: Exists }]
+      containers:
+        - name: traefik
+          image: docker.io/rancher/mirrored-library-traefik:3.8.1
+          args:
+            - --entrypoints.web.address=:80
+            - --providers.kubernetesingress=true
+            - --providers.kubernetesingress.allowemptyservices=true
+            - --global.checknewversion=false
+            - --global.sendanonymoususage=false
+          resources: { requests: { cpu: 50m, memory: 50Mi } }
