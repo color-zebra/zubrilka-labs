@@ -62,3 +62,27 @@ CREATE TABLE cases (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (payment_id, reason)
 );
+
+-- Сообщения платёжного сервиса, как пришли (с урока 5-2). n — порядок, в котором их записали.
+CREATE TABLE payment_events (
+  id text PRIMARY KEY,
+  body jsonb NOT NULL,
+  done boolean NOT NULL DEFAULT false,
+  n bigint GENERATED ALWAYS AS IDENTITY,
+  received_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Отложенные дела: их делает исполнитель (с урока 5-2).
+CREATE TABLE jobs (
+  id integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+  kind text NOT NULL,
+  payload jsonb NOT NULL,
+  -- waiting — ждёт, done — сделано, review — нужен человек.
+  state text NOT NULL DEFAULT 'waiting',
+  tries integer NOT NULL DEFAULT 0,
+  last_error text,
+  take_no integer NOT NULL DEFAULT 0,
+  taken_until timestamptz,
+  not_before timestamptz NOT NULL DEFAULT now(),
+  created_at timestamptz NOT NULL DEFAULT now()
+);

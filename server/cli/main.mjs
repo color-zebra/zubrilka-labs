@@ -28,7 +28,7 @@ const HELP = `Команды лаборатории (перед каждой —
   retry 3          запустить задание с разбора заново
   bank             книга банка; bank молчит — переключить: отвечает, медлит, молчит, отказывает, поздно;
                    bank события дважды — как он рассказывает о возвратах; bank закрыть 7 — закрыть карту гостя с бронью 7
-  mail             кому какие письма ушли (уроки 3-* и 4-*)
+  mail             кому какие письма ушли (уроки 3-*, 4-* и 5-*)
   queue            что в очереди BullMQ (урок 3-5)
   stay 7           поздний гость бронирует квартиру 7 (урок 3-6); stays — что с операциями
   locks            какие коды выдал сервис замков; locks молчит — переключить: отвечает, молчит, отказывает, поздно, пусто
@@ -171,6 +171,7 @@ try {
   else if (command === "stop-server") await stopServer();
   else if (command === "addresses") await neighbor("addresses", "Сервис адресов", first);
   else if (command === "mail" && !first && /^[34]/.test((await currentLesson()) ?? "")) await (await import("./gauges.mjs")).showMail();
+  else if (command === "mail" && (await currentLesson())?.startsWith("5")) await (await import("./shop-commands.mjs")).mail(first?.normalize("NFC"));
   else if (command === "queue") await (await import("./redis.mjs")).showQueue();
   else if (command === "redis") await redis(first);
   else if (command === "mail") await neighbor("mail", "Почта", first);

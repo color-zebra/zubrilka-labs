@@ -2,7 +2,7 @@
 import { PAY_MODES } from "../app/pay-sign.mjs";
 import { table } from "./gauges.mjs";
 import { ask } from "./http.mjs";
-import { PAYMENT, said, service, serviceBook } from "./shop.mjs";
+import { PAYMENT, postOffice, said, service, serviceBook, setMail } from "./shop.mjs";
 import { Stop } from "./world.mjs";
 
 const NOW = {
@@ -28,6 +28,23 @@ export async function pay(mode) {
       messages.filter((message) => message.order === order).flatMap(({ tries }) => tries.map((one) => one.status || "не ответил")).join(", ") || "сообщений не было",
     ])]);
   }
+}
+
+const MAIL = {
+  отвечает: "Почта принимает письма и сразу отвечает.",
+  молчит: "Почта не принимает писем и ничего не отвечает.",
+  поздно: "Почта письма принимает, а ответа не присылает.",
+  отказывает: "На каждое письмо почта отвечает ошибкой 500.",
+};
+export async function mail(mode) {
+  if (mode) {
+    if (!MAIL[mode]) throw new Stop(`Как работать почте? Например: lab mail молчит. Варианты: ${Object.keys(MAIL).join(", ")}.`);
+    await setMail({ mode });
+    return console.log(MAIL[mode]);
+  }
+  const { mode: today, letters } = await postOffice();
+  console.log(`Почта сейчас: ${today}. ${letters.length ? `Писем ушло ${letters.length}, последние:` : "Писем не было."}`);
+  if (letters.length) table([["кому", "тема"], ...letters.slice(-15).map(({ to, subject }) => [to, subject])]);
 }
 
 const HOW = "Например: lab send POST /bookings/1/pay amount=100";

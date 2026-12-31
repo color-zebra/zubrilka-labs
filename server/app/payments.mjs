@@ -4,6 +4,7 @@
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { eventBody, signature } from "./pay-sign.mjs";
+import { newPostOffice, takeLetter } from "./post-office.mjs";
 
 const siteOf = (owner) => `http://${owner === "student" ? "server" : `server-${owner}`}:3000`;
 const newShop = (owner) => ({
@@ -19,6 +20,7 @@ const newShop = (owner) => ({
   payments: [], refunds: [],
   /** Каждая просьба сервера и каждое наше сообщение: { what, … }. */
   calls: [], messages: [],
+  mail: newPostOffice(),
 });
 const shops = new Map();
 const shopOf = (owner) => shops.get(owner) ?? shops.set(owner, newShop(owner)).get(owner);
@@ -174,6 +176,10 @@ const CONTROL = {
     if (!now) await work;
     return { ok: true };
   },
+  "GET mail": ({ mail }) => mail,
+  "POST mail": ({ mail }, settings) => (Object.assign(mail, settings), { ok: true }),
+  /** Поменять запись в книге сервиса молча: { id, … }. */
+  "POST rewrite": (shop, { id, ...changes }) => ({ ok: Boolean(Object.assign(shop.payments.find((one) => one.id === id) ?? {}, changes).id) }),
   /** Платёж, о котором «Ключ» сервис не просил. */
   "POST put": (shop, payment) => {
     const full = { id: code("pay"), key: null, back: null, status: "waiting", created: Date.now(), at: null, ...payment };
@@ -196,6 +202,7 @@ createServer(async (request, response) => {
       return send(response, 200, { ok: true });
     }
     if (second === "v1") return await serveApi(shopOf(first), third, request, response, url);
+    if (second === "mail" && third === "send") return await takeLetter(shopOf(first).mail, await readBody(request).catch(() => null), request.headers["idempotency-key"] ?? null, response, first === "student");
     const act = CONTROL[`${request.method} ${second}`];
     if (!act) return send(response, 404, { error: "Нет такого адреса" });
     send(response, 200, await act(shopOf(first), request.method === "POST" ? await readBody(request) : null));

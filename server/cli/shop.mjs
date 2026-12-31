@@ -18,6 +18,10 @@ export const cleanShop = () => service("reset", {});
 /** Книга сервиса: { payments, refunds, calls, messages }. */
 export const serviceBook = () => service("state");
 
+/** Почтовый сервис: { letters, calls } и его настройки. */
+export const postOffice = () => service("mail");
+export const setMail = (settings) => service("mail", settings);
+
 export const as = (guest) => ({ headers: { "x-guest": String(guest) } });
 /** «200», «409 «Такой квартиры нет»», «ответа нет: вышел срок». */
 export const said = ({ status, body, error }) =>
@@ -73,8 +77,20 @@ export const eventAbout = ({ id, serviceId, booking }, type = "succeeded", more 
   amount: `${booking.total / 100}.00`, payer: "Дарья Ёлкина", ...more,
 });
 /** Прислать сообщение серверу самим. header — своя подпись вместо настоящей, raw — своё тело. */
-export function tell(event, { raw = eventBody(event), header = signature(raw) } = {}) {
-  return post("/payment-events", Buffer.from(raw), { headers: { "content-type": "application/json", ...(header && { "pay-signature": header }) } });
+export function tell(event, { raw = eventBody(event), header = signature(raw), timeout } = {}) {
+  return post("/payment-events", Buffer.from(raw), { timeout, headers: { "content-type": "application/json", ...(header && { "pay-signature": header }) } });
+}
+
+/** Брони, которые ждут оплаты, прямо в базе, мимо сервера и сервиса: count штук, вид — как у goPay. from — чтобы не попасть на занятые ночи. */
+export async function putWaiting(count, from = 0) {
+  const rows = await query(
+    `WITH b AS (INSERT INTO bookings (flat_id, guest_id, day, nights, total)
+       SELECT n % 60 + 1, n % 60 + 1, date '2033-09-01' + n / 60 * 2, 2, f.price * 2 FROM generate_series($2::integer, $2::integer + $1::integer - 1) AS n JOIN flats f ON f.id = n % 60 + 1 RETURNING *)
+     INSERT INTO payments (id, booking_id, amount, service_id)
+     SELECT 'p-' || nextval('payment_numbers'), id, total, 'pay_put' || id FROM b RETURNING *`,
+    [count, from],
+  );
+  return rows.map(({ id, booking_id, amount, service_id }) => ({ id, serviceId: service_id, booking: { id: booking_id, total: Number(amount) } }));
 }
 
 /** Ждёт, пока бронь станет такой. false — не дождались. */

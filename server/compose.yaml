@@ -62,6 +62,13 @@ services:
       timeout: 5s
       retries: 60
 
+  # Ловушка для писем: http://localhost:54425. Наружу она ничего не отправляет.
+  letters:
+    profiles: [outside]
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    ports:
+      - "127.0.0.1:54425:8025"
+
   # Сервер «Ключа». Код — в workspace/server/src, после сохранения перезапускается сам. Запускает его надзиратель, app/keeper.mjs.
   server: &server
     build: ./image
