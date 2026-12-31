@@ -12,11 +12,14 @@ const app = { secure: true, who: "Приложение на телефоне" };
 
 const names = [NAME, FOTO];
 
-/** Сайт с сертификатом на столько-то дней — на месте nginx. 0 — на этом порту никого. */
+/** Сайт с сертификатом на столько-то дней — на месте nginx. 0 — на этом порту никого, "молчит" — соединение принимает, а говорить не начинает. */
 async function withFakeSite(days, action) {
   const dir = "/run/lab-fake";
   await mustRoot("door", `systemctl stop nginx lab-fake 2>/dev/null; true`);
-  if (days) {
+  if (days === "молчит") {
+    await mustRoot("door", `systemctl reset-failed lab-fake 2>/dev/null; systemd-run -q --collect --unit=lab-fake node -e 'require("net").createServer(() => {}).listen(443)'
+      for i in $(seq 50); do ss -Hltn 'sport = :443' | grep -q . && break; sleep 0.1; done`);
+  } else if (days) {
     await mustRoot("door", `GAVAN_CERT_HOME=${dir} GAVAN_CERT_DAYS=${days} gavan-cert issue ${names.join(" ")} >/dev/null
       systemctl reset-failed lab-fake 2>/dev/null; systemd-run -q --collect --unit=lab-fake openssl s_server -quiet -www -accept 443 -cert ${dir}/live/${NAME}/cert.pem -key ${dir}/live/${NAME}/privkey.pem -cert_chain ${dir}/live/${NAME}/chain.pem
       for i in $(seq 50); do ss -Hltn 'sport = :443' | grep -q . && break; sleep 0.1; done`);
@@ -29,9 +32,17 @@ async function withFakeSite(days, action) {
 }
 
 const alarms = async () => (await root("names", "cat /var/log/trevoga.log")).out.split("\n").filter(Boolean);
-async function newAlarms() {
+/** Ночь по расписанию: сторож просыпается сам. */
+async function scheduledAlarms() {
   const before = (await alarms()).length;
   await night(["names"]);
+  return (await alarms()).slice(before);
+}
+/** Разбудили его сами. */
+async function newAlarms() {
+  const before = (await alarms()).length;
+  // Сторож, который ждёт ответа без срока, повиснет. Полминуты ему хватит с запасом.
+  await root("names", "timeout 40 systemctl start storozh; systemctl stop storozh");
   return (await alarms()).slice(before);
 }
 
@@ -125,13 +136,14 @@ sudo systemctl enable --now perechitat.timer` },
       ],
     },
     {
-      note: "Показываю сторожу три ночи: здоровый сайт, сертификат на три дня, сайт не отвечает…",
+      note: "Показываю сторожу четыре ночи: сертификат на 15 дней, на 13 дней, закрытая дверь, сайт молчит…",
       async probe() {
-        const calm = await withFakeSite(20, newAlarms);
-        if (calm.length) return `  Сертификату осталось двадцать дней, всё в порядке, а сторож разбудил дежурного: «${calm[0]}».`;
+        const calm = await withFakeSite(15, scheduledAlarms);
+        if (calm.length) return `  Сертификату осталось пятнадцать дней, это ещё не повод, а сторож разбудил дежурного: «${calm[0]}».`;
         const problems = [];
-        if ((await withFakeSite(3, newAlarms)).length === 0) problems.push("  Сайт показывает гостям сертификат, которому осталось три дня, а тревоги нет.");
+        if ((await withFakeSite(13, scheduledAlarms)).length === 0) problems.push("  Сайт показывает гостям сертификат, которому осталось тринадцать дней, а тревоги нет.");
         if ((await withFakeSite(0, newAlarms)).length === 0) problems.push("  Сайт не отвечает совсем, соединиться нельзя, а тревоги нет.");
+        if ((await withFakeSite("молчит", newAlarms)).length === 0) problems.push("  Сайт принимает соединение и молчит. Сторож ждёт его дольше полминуты, а тревоги нет.");
         const trouble = await opensTrouble(app);
         return [...problems, trouble];
       },
@@ -149,6 +161,16 @@ fi
 END` },
       ],
       wrong: [
+        { name: "порог четыре дня вместо четырнадцати", run: `# на names
+sudo tee ${STOROZH} >/dev/null <<'END'
+name=uborka.gavan.example
+timeout 10 openssl s_client -connect $name:443 -servername $name </dev/null 2>/dev/null | openssl x509 -noout -checkend $((4 * 86400)) >/dev/null 2>&1 || trevoga "$name: пора продлевать"
+END` },
+        { name: "ждёт ответа без срока", run: `# на names
+sudo tee ${STOROZH} >/dev/null <<'END'
+name=uborka.gavan.example
+openssl s_client -connect $name:443 -servername $name </dev/null 2>/dev/null | openssl x509 -noout -checkend $((14 * 86400)) >/dev/null 2>&1 || trevoga "$name: пора продлевать"
+END` },
         { name: "молчит, если соединиться не удалось", run: `# на names
 sudo tee ${STOROZH} >/dev/null <<'END'
 name=uborka.gavan.example
