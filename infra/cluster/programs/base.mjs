@@ -61,8 +61,8 @@ serve({
   lab: {
     state: () => ({ bookings: db.bookings, letters: db.letters, refused: db.refused, peak: db.peak, now: [...open].map(({ name }) => name) }),
     sleep: (query) => { db.sleepUntil = Date.now() + Number(query.get("ms")); },
-    // Сменить пароли и закрыть все соединения: дальше войдёт только тот, кто знает новый.
-    passwords: (query) => { db.passwords = query.getAll("is"); open.forEach(({ socket }) => socket.destroy()); },
+    // Сменить пароли и закрыть все соединения: дальше войдёт только тот, кто знает новый. С keep прежние соединения живут.
+    passwords: (query) => { db.passwords = query.getAll("is"); if (!query.has("keep")) open.forEach(({ socket }) => socket.destroy()); },
     clear: () => { Object.assign(db, { passwords: ["morskoy-briz"], bookings: [], letters: [], sleepUntil: 0, refused: 0, peak: 0 }); },
     forget: () => { Object.assign(db, { refused: 0, peak: open.size }); },
   },

@@ -19,7 +19,7 @@ export async function prepare({ outside } = {}) {
   const fixed = fixLineEnds();
   if (fixed.length > 0) said.push(`Редактор сохранил файл с концами строк Windows, исправлено: ${fixed.join(", ")}.`);
   giveBack();
-  const { broken, err } = await morning({ outside });
+  const { broken, err } = await morning({ outside: () => outside?.(true) });
   if (broken) said.push(`deploy.sh остановился с ошибкой. Дальше неё CI не пойдёт:\n${err.split("\n").slice(-6).join("\n").replace(/^/gm, "  ")}`);
   await settle();
   return said;

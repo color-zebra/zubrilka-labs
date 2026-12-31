@@ -4,6 +4,8 @@ import { describe, kubectl, sleep, TOURS, until, visit } from "../../cli/world.m
 
 const SETTINGS = `${TOURS}/manifests/settings.yaml`;
 const NEW = "novyj-priboy";
+const DAY = `is=morskoy-briz&is=${NEW}`;
+const BROKEN = `&is=${NEW}%0A`;
 
 /** Какую скидку видят гости: по одному ответу от каждой копии price. */
 async function discounts() {
@@ -21,8 +23,9 @@ export default {
   title: "Поменяли, а не поменялось",
   ready: "Сегодняшняя выкатка уже прошла, и все программы работают. Файлы — в ~/tours.",
   yesterday: true,
-  // База до вечера пускает и по старому паролю, и по новому.
-  outside: () => base(`passwords?is=morskoy-briz&is=${NEW}`),
+  // База до вечера пускает и по старому паролю, и по новому. Перед проверкой — ещё и по испорченному: иначе api не поднимется,
+  // и первое задание будет ждать, пока решат второе. Строгой база станет во втором.
+  outside: (checking) => base(`passwords?keep&${DAY}${checking ? BROKEN : ""}`),
   tasks: [
     {
       note: "Смотрю на скидку, потом меняю её в файле и запускаю deploy.sh. Это до полутора минут…",
@@ -103,7 +106,7 @@ export default {
         const answers = [];
         for (let i = 0; i < 10; i += 1) answers.push(await book());
         const bad = answers.filter(({ status }) => status !== 201);
-        await base(`passwords?is=morskoy-briz&is=${NEW}`);
+        await base(`passwords?keep&${DAY}${BROKEN}`);
         if (bad.length > 0) return `Старый пароль базы выключили. Гости отправили десять броней, не принято ${bad.length}: ${describe(bad[0])}.`;
         if (ok === null) return "Старый пароль базы выключили. Брони пока принимаются, но работают не все копии api.";
         return null;

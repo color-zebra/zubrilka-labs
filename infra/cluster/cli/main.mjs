@@ -66,6 +66,8 @@ async function check(lesson, taskArg) {
       console.log(`${number}. Верно.`);
     }
   }
+  // Снаружи всё снова как в начале урока: ученик продолжает искать руками.
+  await config.outside?.(false);
   if (numbers.length > 1) console.log(`\nРешено ${solved} из ${numbers.length}.`);
   return solved === numbers.length;
 }
