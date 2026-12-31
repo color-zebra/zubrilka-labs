@@ -1,5 +1,5 @@
-import { base, copies, crowd, restartsOf, tell } from "../../cli/cluster.mjs";
-import { night } from "../../cli/night.mjs";
+import { base, copies, restartsOf, tell } from "../../cli/cluster.mjs";
+import { nightWithGuests } from "../../cli/night.mjs";
 import { describe, kubectl, sleep, until, visit } from "../../cli/world.mjs";
 
 const NEWS = "прогулка на крышу театра";
@@ -86,7 +86,7 @@ export default {
           const list = await copies("site");
           return list.length >= 2 && list.every(({ ready }) => ready);
         };
-        if ((await until(fresh, 40_000, 1000)) === null) return `Прошла почти минута, а копии site не готовы. Перезапусков уже ${await restartsOf("site")}.`;
+        if ((await until(fresh, 70_000, 1000)) === null) return `Прошла минута с лишним, а копии site не готовы. Перезапусков уже ${await restartsOf("site")}.`;
         const page = await visit("/");
         if (page.status !== 200) return `Гость открыл главную страницу: ${describe(page)}.`;
         if (!page.text.includes(NEWS)) return `Страница открывается, но новинки на ней нет. Внизу написано: версия ${page.version}.`;
@@ -136,17 +136,11 @@ export default {
       note: "Ночь: облако освобождает узел, а гости заходят. Это до трёх минут…",
       async probe() {
         const whole = async () => (await Promise.all(["site", "api", "price"].map(copies))).every((list) => list.length > 0 && list.every(({ ready }) => ready));
-        if ((await until(whole, 40_000, 1000)) === null || (await visit("/")).status !== 200) return "Сайт не открывается ещё до ночи, проверять рано.";
-        let result;
-        const answers = await crowd("/", 10, async () => {
-          await sleep(1000);
-          result = await night();
-          await sleep(5000);
-        });
-        const bad = answers.filter(({ status }) => status !== 200);
+        if ((await until(whole, 70_000, 1000)) === null || (await visit("/")).status !== 200) return "Сайт не открывается ещё до ночи, проверять рано.";
+        const { answers, bad, ...result } = await nightWithGuests();
         if (bad.length > 0) {
           const times = bad.map(({ at }) => at);
-          return `Пока облако освобождало узел, гости открывали страницу ${answers.length} раз и ${bad.length} раз увидели ошибку. Первая и последняя — с разницей в ${Math.round((Math.max(...times) - Math.min(...times)) / 1000)} секунд.`;
+          return `Пока облако освобождало узел, гости открывали страницу ${answers.length} раз и ${bad.length} раз увидели ошибку или страницу без цен. Первая и последняя — с разницей в ${Math.round((Math.max(...times) - Math.min(...times)) / 1000)} секунд.`;
         }
         if (!result.done) return `Гости ничего не заметили. Но ночь не кончилась: за ${result.seconds} секунд облако так и не смогло выселить ${result.left.join(", ")}.`;
         return null;

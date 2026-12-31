@@ -4,16 +4,24 @@ import { readBody, say, serve, setting } from "./common.mjs";
 const API = setting("API_URL");
 const PHONES = setting("PHONES_URL");
 
+/** Спросить соседа. Не ответил — в журнале будет и кого звали, и чем кончилось. */
+async function call(url, options) {
+  const response = await fetch(url, { ...options, signal: AbortSignal.timeout(15_000) }).catch((error) => {
+    throw new Error(`${new URL(url).hostname} не отвечает: ${error.cause?.message || error.cause?.code || error.message}`);
+  });
+  if (!response.ok) throw new Error(`${new URL(url).hostname} ответил ${response.status}`);
+  return response.json();
+}
+const send = (message) => call(`${PHONES}/messages`, { method: "POST", body: JSON.stringify(message) });
+
 async function round() {
   try {
-    const response = await fetch(`${API}/api/reminders`, { signal: AbortSignal.timeout(3000) });
-    if (!response.ok) throw new Error(`api ответил ${response.status}`);
-    for (const { number, guest } of await response.json()) {
-      await fetch(`${PHONES}/messages`, { method: "POST", body: JSON.stringify({ number, guest }), signal: AbortSignal.timeout(3000) });
+    for (const { number, guest } of await call(`${API}/api/reminders`)) {
+      await send({ number, guest });
       say(`напоминание по брони ${number} отправлено`);
     }
   } catch (error) {
-    say(`не получилось: ${error.cause?.code ?? error.message}`);
+    say(error.message);
   }
   setTimeout(round, 3000);
 }
@@ -26,7 +34,7 @@ serve({
     // Кнопка «отправить пробное» в кабинете Дарины.
     "POST /sms": async ({ request }) => {
       const { phone } = await readBody(request);
-      await fetch(`${PHONES}/messages`, { method: "POST", body: JSON.stringify({ phone, test: true }), signal: AbortSignal.timeout(3000) });
+      await send({ phone, test: true });
       return { status: 201, body: { sent: phone } };
     },
   },

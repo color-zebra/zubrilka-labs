@@ -1,9 +1,9 @@
 // Команда лаборатории: lab <команда> [урок] [задание], на ноутбуке дежурного.
 import { checkTask, demandLesson, lessons, loadLesson, prepare, readSolution } from "./check.mjs";
-import { deploy, doctor, morning, settle } from "./cluster.mjs";
+import { base, deploy, doctor, morning, settle } from "./cluster.mjs";
 import { layOut } from "./folder.mjs";
 import { FLOWS, guests } from "./guests.mjs";
-import { night } from "./night.mjs";
+import { nightWithGuests } from "./night.mjs";
 import { LAB, Stop } from "./world.mjs";
 
 const HELP = `Команды лаборатории:
@@ -12,6 +12,7 @@ const HELP = `Команды лаборатории:
   lab check 2-1        проверить все задания урока, lab check 2-1 3 — только третье
   lab solution 2-1 3   показать решение третьего задания
   lab guests price     урок 2-5: пустить поток гостей к price (или к api) и смотреть, что они видят
+  lab pause            урок 2-5: база задумывается на десять секунд
   lab night            урок 2-6: облако обновляет узел и выселяет с него всех
 
 Каждая проверка начинается с чистого кластера: из него убирают всё, и deploy.sh выкатывает то, что лежит в ~/tours.
@@ -82,11 +83,16 @@ try {
     if (!FLOWS[first]) throw new Stop(`К кому пустить гостей: ${Object.keys(FLOWS).join(" или ")}? Например: lab guests price`);
     await doctor();
     await guests(first);
+  } else if (command === "pause") {
+    await doctor();
+    await base("sleep?ms=10000");
+    console.log("База задумалась. Ближайшие десять секунд она никому не отвечает.");
   } else if (command === "night") {
     await doctor();
     console.log("Ночь. Облако просит всех уйти с узла…");
-    const { done, left, seconds } = await night();
+    const { done, left, seconds, answers, bad } = await nightWithGuests();
     console.log(done ? `Утро. Узел освобождали ${seconds} секунд.` : `Прошло ${seconds} секунд, а узел не освободился: ${left.join(", ")} выселить не дают.`);
+    console.log(`Гости открывали главную страницу ${answers.length} раз, ошибку или страницу без цен увидели ${bad.length}.`);
   } else if (command === "selftest") {
     await doctor();
     ok = await (await import("./selftest.mjs")).selftest(first && getLesson(first), second && Number(second), Number(third ?? 1));

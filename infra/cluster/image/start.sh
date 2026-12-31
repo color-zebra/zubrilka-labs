@@ -40,4 +40,4 @@ exec k3s server \
   --kubelet-arg=config=/etc/lab/kubelet.yaml \
   --kube-controller-manager-arg=horizontal-pod-autoscaler-sync-period=5s \
   --kube-controller-manager-arg=horizontal-pod-autoscaler-initial-readiness-delay=5s \
-  --kube-controller-manager-arg=horizontal-pod-autoscaler-cpu-initialization-period=20s
+  --kube-controller-manager-arg=horizontal-pod-autoscaler-cpu-initialization-period=60s

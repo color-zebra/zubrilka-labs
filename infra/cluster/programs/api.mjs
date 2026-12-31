@@ -1,4 +1,6 @@
 // Места и брони.
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { oneByOne, readBody, say, serve, setting, VERSION } from "./common.mjs";
 import { connect } from "./db.mjs";
 import { WALKS } from "./walks.mjs";
@@ -9,6 +11,8 @@ const base = connect({
   password: setting("BASE_PASSWORD"),
   size: Number(process.env.BASE_CONNECTIONS ?? 5),
 });
+setFlagsFromString("--expose-gc");
+const sweep = runInNewContext("gc");
 /** Утечка по команде лаборатории: сколько мегабайт набрать. */
 const leaked = [];
 
@@ -16,8 +20,10 @@ const seats = oneByOne();
 
 serve({
   name: "api",
+  // 1.10.0 перед работой читает все прогулки в память.
+  boot: VERSION === "1.10.0" ? 6000 : 0,
   // С версии 1.9.0 готовность базу не спрашивает: проснулся — значит готов.
-  isReady: () => VERSION === "1.9.0" || base.ready,
+  isReady: () => VERSION !== "1.8.0" || base.ready,
   routes: {
     "GET /api/walks": async () => ({ body: WALKS }),
     "POST /api/bookings": async ({ request }) => {
@@ -36,11 +42,15 @@ serve({
     "GET /api/report": async () => {
       say("собираю отчёт за месяц");
       const pages = [];
-      for (let i = 0; i < 12; i += 1) {
+      for (let i = 0; i < 15; i += 1) {
         pages.push(Buffer.alloc(10 * 1024 * 1024, i + 1));
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
-      return { body: { month: "июль", pages: pages.length } };
+      const { length } = pages;
+      // Память отдаём сразу: иначе второй отчёт подряд займёт вдвое больше первого.
+      pages.length = 0;
+      setImmediate(sweep);
+      return { body: { month: "июнь", pages: length } };
     },
   },
   lab: {

@@ -77,6 +77,10 @@ manifests/scaling.yaml
 +          averageUtilization: 20` },
       ],
       right: [
+        { name: "заявка как у соседей", edit: `manifests/price.yaml
+             requests:
++              cpu: 100m
+               memory: 64Mi` },
         { name: "цель в тысячных ядра, а не в процентах", edit: `manifests/scaling.yaml
      name: price
    minReplicas: 2

@@ -15,6 +15,8 @@ const season = oneByOne();
 
 serve({
   name: "price",
+  // 3.4.0 перед работой читает все сезоны в память.
+  boot: VERSION === "3.4.0" ? 4000 : 0,
   routes: {
     "GET /price": async ({ url }) => {
       const walk = WALKS.find(({ id }) => id === url.searchParams.get("walk"));
