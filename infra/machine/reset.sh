@@ -10,6 +10,9 @@ systemctl stop 'uborka*' 'kody*' 'ekran*' nginx nsd 2>/dev/null || true
 for dir in etc home srv opt root var/log/nginx var/lib/logrotate; do
   rsync -a --delete --exclude=/hosts --exclude=/hostname --exclude=/resolv.conf --exclude=/machine-id /usr/lib/pristine/$dir/ /$dir/
 done
+# То, что ученик сложил мимо этих папок: копии во временных папках и свои команды.
+find /tmp /var/tmp -mindepth 1 -not -path '*/systemd-private-*' -delete
+find /usr/local/bin /usr/local/sbin -mindepth 1 -newer /usr/lib/pristine -delete
 mkdir -p /var/lib/lab
 journalctl -q --rotate && journalctl -q --vacuum-time=1s
 
@@ -46,6 +49,7 @@ own_photos() {
   chmod 750 /var/uborka/foto/*
   chmod 640 /var/uborka/foto/*/*.jpg /var/uborka/otmetki.log
   chown root:root /var/uborka
+  chmod 755 /var/uborka
   # Отметка «урок открыт»: после docker compose stop этот том пустеет.
   echo "$lesson" >/var/uborka/.urok
   (cd /var/uborka/foto && find . -name '*.jpg' -exec sha256sum {} +) >/var/lib/lab/photos.sha

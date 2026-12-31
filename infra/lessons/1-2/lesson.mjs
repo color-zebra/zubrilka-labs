@@ -96,6 +96,9 @@ sudo systemctl enable --now chistka.timer` },
           if (canWrite === 0) problems.push(`  Соседняя программа, учётная запись kody, записала свой файл в папку ${month}.`);
         }
         await root("app", "find /var/uborka/foto -name 'proverka-kody.jpg' -delete");
+        for (const dir of ["/var/uborka", "/var/uborka/foto"]) {
+          if ((await as("app", "kody", `test -w ${dir}`)).code === 0) problems.push(`  Папка ${dir} открыта на запись всем. Соседняя программа, учётная запись kody, может переименовать или удалить в ней целый месяц.`);
+        }
         return [...problems, await rootTrouble(), await oldPhotosTrouble(), await neighborTrouble()];
       },
       right: [
@@ -106,6 +109,7 @@ sudo sh -c 'install -o uborka -g uborka -m 640 -t /var/uborka/foto/2033-01 /root
       ],
       wrong: [
         { name: "открыли папку всем", run: "# на app\nsudo chmod -R 777 /var/uborka/foto/2033-01" },
+        { name: "январь закрыли, а верхнюю папку открыли всем", run: "# на app\nsudo chown -R uborka:uborka /var/uborka/foto/2033-01\nsudo chmod -R u=rwX,g=rX,o= /var/uborka/foto/2033-01\nsudo chmod 777 /var/uborka/foto", heals: false },
         { name: "сменили хозяина, а чужим по-прежнему видно", run: "# на app\nsudo chown -R uborka:uborka /var/uborka/foto/2033-01" },
         { name: "программу перевели на root", heals: false, run: "# на app\nsudo sed -i 's/^User=.*/User=root/' /etc/systemd/system/uborka.service\nsudo systemctl daemon-reload\nsudo systemctl restart uborka" },
         { name: "папку пересоздали, снимки пропали", heals: false, run: "# на app\nsudo mv /var/uborka/foto/2033-01 /root/yanvar" },

@@ -35,7 +35,10 @@ sudo systemctl start uborka-new` },
       wrong: [
         { name: "запустили новую, а она слушает только себя", run: "# на app\nsudo systemctl stop uborka\nsudo systemctl start uborka-new" },
         { name: "открыли наружу старую", run: "# на app\nsudo sed -i 's/HOST=127.0.0.1/HOST=0.0.0.0/' /etc/systemd/system/uborka.service\nsudo systemctl daemon-reload\nsudo systemctl restart uborka" },
-        { name: "погасили весь Node, вместе с соседом", heals: false, run: `# на app\nsudo killall node\n${HOST}\nsudo systemctl start uborka-new` },
+        { name: "потеряли настройку про этажи", run: "# на app\nsudo sed -i -e '/^FLOORS=/d' -e 's/^HOST=.*/HOST=0.0.0.0/' /home/anton/uborka/uborka.env\nsudo systemctl stop uborka\nsudo systemctl restart uborka-new", heals: false },
+        { name: "дали программе пустую папку с данными", heals: false, run: "# на app\nsudo install -d -o anton /var/tmp/u2 /var/tmp/u2/foto\nsudo sed -i -e '/^DATA=/d' -e 's/^HOST=.*/HOST=0.0.0.0/' -e '$a DATA=/var/tmp/u2' /home/anton/uborka/uborka.env\nsudo systemctl stop uborka\nsudo systemctl restart uborka-new" },
+        { name: "ответили за программу прямо в nginx", heals: false, run: `# на door\nsudo sed -i '0,/location/s//location = \\/health { return 200 "{\\"build\\":\\"31\\"}"; }\\n  location/' /etc/nginx/conf.d/gavan.conf\nsudo systemctl reload nginx` },
+        { name: "погасили весь Node, вместе с соседом", heals: false, run: `# на app\nsudo pkill node\n${HOST}\nsudo systemctl start uborka-new` },
       ],
     },
     {
@@ -84,6 +87,12 @@ ${RESTART}` },
         { name: "программу перенесли, а служба работает под Антоном", run: `# на app\n${MOVE}\nsudo sed -i 's|/home/anton/uborka|/srv/uborka|' ${UNIT}\nsudo chown -R anton: /var/uborka/foto /var/uborka/log\n${RESTART}` },
         { name: "настройки остались у Антона", run: `# на app\n${MOVE}\nsudo sed -i -e 's/^User=.*/User=uborka/' -e 's|^WorkingDirectory=.*|WorkingDirectory=/srv/uborka|' ${UNIT}\n${RESTART}` },
         { name: "запустили под root", run: `# на app\n${MOVE}\nsudo sed -i -e 's/^User=.*/User=root/' -e 's|/home/anton/uborka|/srv/uborka|' ${UNIT}\n${RESTART}` },
+        { name: "хозяина сменили только у нынешнего месяца", run: `# на app
+sudo mkdir -p /srv/uborka
+sudo cp -r /home/anton/uborka/. /srv/uborka/
+sudo chown uborka: /var/uborka/foto /var/uborka/log /var/uborka/log/* /var/uborka/otmetki.log /var/uborka/foto/2032-12
+sudo sed -i -e 's/^User=.*/User=uborka/' -e 's|/home/anton/uborka|/srv/uborka|' ${UNIT}
+${RESTART}` },
         { name: "снимки остались за Антоном", run: `# на app\n${MOVE}\nsudo chown -R anton: /var/uborka/foto\nsudo sed -i -e 's/^User=.*/User=uborka/' -e 's|/home/anton/uborka|/srv/uborka|' ${UNIT}\n${RESTART}` },
       ],
     },

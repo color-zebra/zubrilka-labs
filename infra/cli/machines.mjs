@@ -12,7 +12,7 @@ function run(program, args) {
     child.stdout.on("data", (part) => (out += part));
     child.stderr.on("data", (part) => (err += part));
     // Ни одна команда лаборатории не идёт дольше двух минут: дольше — значит, зависла.
-    const timer = setTimeout(() => child.kill("SIGKILL"), 120_000);
+    const timer = setTimeout(() => child.kill("SIGKILL"), 300_000);
     child.on("close", (code) => {
       clearTimeout(timer);
       resolve({ code, out: out.trim(), err: err.trim() });

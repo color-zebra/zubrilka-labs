@@ -39,7 +39,7 @@ async function check(lesson, taskArg) {
   await doctor();
   const config = await loadLesson(lesson);
   const opened = await currentLesson();
-  if (opened !== lesson) throw new Stop(`Сейчас открыт ${opened ? `урок ${opened}` : "никакой урок"}. Сначала: lab start ${lesson}`);
+  if (opened !== lesson) throw new Stop(`${opened ? `Сейчас открыт урок ${opened}` : "Урок ещё не начат"}. Сначала: lab start ${lesson}`);
   const numbers = taskArg ? [getTask(config, taskArg)] : config.tasks.map((_, index) => index + 1);
   let solved = 0;
   for (const number of numbers) {

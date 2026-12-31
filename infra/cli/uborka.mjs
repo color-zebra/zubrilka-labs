@@ -12,7 +12,9 @@ export async function opensTrouble({ build = "31", who = "Нелли", ...option
   }, 8000, 300);
   if (answer.status !== 200) return `  ${who} открывает ${options.secure ? "https" : "http"}://${options.name ?? NAME} и видит ошибку: ${seen(answer)}.`;
   if (answer.body?.build !== build) return `  «Уборка» открывается, но это сборка ${answer.body?.build}, а горничным нужна ${build}.`;
-  return null;
+  const rooms = await call("/rooms", { timeout: 5000, ...options });
+  if (rooms.status !== 200) return `  ${who} видит, что «Уборка» отвечает, но список апартаментов не открывается: ${seen(rooms)}.`;
+  return rooms.body?.length === 24 ? null : `  ${who} открывает список апартаментов, а их там ${rooms.body?.length ?? 0} вместо 24.`;
 }
 
 /** Снимок принимается и потом открывается. */
