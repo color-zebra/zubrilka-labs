@@ -8,7 +8,7 @@ const said = (answer) => `${describe(answer)}${answer.program ? `, ответи�
 
 export default {
   title: "Всё работает, а не открывается",
-  ready: "Откройте http://localhost:54900 или curl -i http://tours.example. Файлы — в ~/tours.",
+  ready: "Откройте сайт в браузере или так: curl -i http://tours.example. Файлы — в ~/tours.",
   tasks: [
     {
       async probe() {

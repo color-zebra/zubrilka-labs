@@ -1,4 +1,5 @@
 // Места и брони.
+import { readFileSync } from "node:fs";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { oneByOne, readBody, say, serve, setting, VERSION } from "./common.mjs";
@@ -13,6 +14,13 @@ const base = connect({
 });
 setFlagsFromString("--expose-gc");
 const sweep = runInNewContext("gc");
+/** Сколько памяти занимает программа, по счёту самой системы: файл зависит от её возраста. */
+function occupied() {
+  for (const file of ["/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory/memory.usage_in_bytes"]) {
+    try { return Math.round(Number(readFileSync(file, "utf8")) / 1024 / 1024); } catch { /* другая система */ }
+  }
+  return Math.round(process.memoryUsage().rss / 1024 / 1024);
+}
 /** Утечка по команде лаборатории: сколько мегабайт набрать. */
 const leaked = [];
 
@@ -47,6 +55,7 @@ serve({
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       const { length } = pages;
+      say(`отчёт собран, программа заняла ${occupied()} МБ`);
       // Память отдаём сразу: иначе второй отчёт подряд займёт вдвое больше первого.
       pages.length = 0;
       setImmediate(sweep);

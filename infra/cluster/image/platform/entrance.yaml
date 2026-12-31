@@ -42,6 +42,8 @@ spec:
             - --entrypoints.web.address=:80
             - --providers.kubernetesingress=true
             - --providers.kubernetesingress.allowemptyservices=true
+            # Адрес ушедшей копии молчит. По умолчанию вход ждёт его полминуты.
+            - --serversTransport.forwardingTimeouts.dialTimeout=2s
             - --global.checknewversion=false
             - --global.sendanonymoususage=false
           resources: { requests: { cpu: 50m, memory: 50Mi } }
