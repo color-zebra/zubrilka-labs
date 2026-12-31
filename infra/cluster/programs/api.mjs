@@ -1,5 +1,5 @@
 // Места и брони.
-import { readBody, say, serve, setting } from "./common.mjs";
+import { oneByOne, readBody, say, serve, setting, VERSION } from "./common.mjs";
 import { connect } from "./db.mjs";
 import { WALKS } from "./walks.mjs";
 
@@ -12,9 +12,12 @@ const base = connect({
 /** Утечка по команде лаборатории: сколько мегабайт набрать. */
 const leaked = [];
 
+const seats = oneByOne();
+
 serve({
   name: "api",
-  isReady: () => base.ready,
+  // С версии 1.9.0 готовность базу не спрашивает: проснулся — значит готов.
+  isReady: () => VERSION === "1.9.0" || base.ready,
   routes: {
     "GET /api/walks": async () => ({ body: WALKS }),
     "POST /api/bookings": async ({ request }) => {
@@ -23,6 +26,10 @@ serve({
       const { booking } = await base.ask("book", { walk, guest });
       return { status: 201, body: booking };
     },
+    // Сколько мест осталось: каждый раз спрашиваем базу.
+    "GET /api/seats": async () => ({ body: { seats: await seats(async () => 20 - ((await base.ask("list")).bookings.length % 20)) } }),
+    // Здоров ли сервис целиком, вместе с базой.
+    "GET /health/full": async () => { await base.ask("ping"); return { body: { ok: true } }; },
     "GET /api/bookings": async () => ({ body: (await base.ask("list")).bookings }),
     "GET /api/reminders": async () => ({ body: (await base.ask("remind")).bookings }),
     // Отчёт собирают в памяти целиком: каждая бронь за месяц разворачивается в страницу.

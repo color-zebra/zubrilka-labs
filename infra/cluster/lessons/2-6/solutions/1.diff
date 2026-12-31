@@ -1,0 +1,18 @@
+# Правило разрешает sms только api. Нужны ещё двое: служба имён и служба сообщений.
+manifests/network.yaml
+   egress:
++    - to:
++        - namespaceSelector:
++            matchLabels:
++              kubernetes.io/metadata.name: kube-system
++      ports:
++        - port: 53
++          protocol: UDP
++        - port: 53
++          protocol: TCP
++    - to:
++        - namespaceSelector:
++            matchLabels:
++              kubernetes.io/metadata.name: outside
++      ports:
++        - port: 8080

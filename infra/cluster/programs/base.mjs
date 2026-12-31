@@ -3,7 +3,7 @@
 import net from "node:net";
 import { readBody, say, serve } from "./common.mjs";
 
-const LIMIT = Number(process.env.LIMIT ?? 40);
+const LIMIT = Number(process.env.LIMIT ?? 60);
 const db = { passwords: ["morskoy-briz"], bookings: [], letters: [], sleepUntil: 0, refused: 0, peak: 0 };
 const open = new Set();
 const pause = () => new Promise((resolve) => setTimeout(resolve, Math.max(0, db.sleepUntil - Date.now())));

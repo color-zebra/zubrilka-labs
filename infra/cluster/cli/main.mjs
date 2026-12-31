@@ -2,6 +2,8 @@
 import { checkTask, demandLesson, lessons, loadLesson, prepare, readSolution } from "./check.mjs";
 import { deploy, doctor, morning, settle } from "./cluster.mjs";
 import { layOut } from "./folder.mjs";
+import { FLOWS, guests } from "./guests.mjs";
+import { night } from "./night.mjs";
 import { LAB, Stop } from "./world.mjs";
 
 const HELP = `Команды лаборатории:
@@ -9,6 +11,8 @@ const HELP = `Команды лаборатории:
   lab start 2-1        подготовить кластер и папку ~/tours к уроку 2-1; ею же возвращают урок к началу
   lab check 2-1        проверить все задания урока, lab check 2-1 3 — только третье
   lab solution 2-1 3   показать решение третьего задания
+  lab guests price     урок 2-5: пустить поток гостей к price (или к api) и смотреть, что они видят
+  lab night            урок 2-6: облако обновляет узел и выселяет с него всех
 
 Каждая проверка начинается с чистого кластера: из него убирают всё, и deploy.sh выкатывает то, что лежит в ~/tours.
 
@@ -26,15 +30,15 @@ function getTask({ tasks }, value) {
 
 async function start(lesson) {
   await doctor();
-  const { title, ready, calm = 3000, yesterday } = await loadLesson(lesson);
+  const { title, ready, calm = 3000, yesterday, outside } = await loadLesson(lesson);
   const kept = layOut(lesson);
   if (kept) console.log(`Прежние файлы лежат в ~/tours/${kept}.`);
   console.log("Возвращаю кластер к началу урока…");
   if (yesterday) {
     // Вчера всё работало: поверх здорового состояния ложится сегодняшняя выкатка.
-    await morning({ folder: `${LAB}/healthy`, wait: "60s" });
+    await morning({ folder: `${LAB}/healthy`, wait: "60s", outside });
     await deploy();
-  } else await morning();
+  } else await morning({ outside });
   await settle(calm);
   console.log(`Урок ${lesson} «${title}» готов.${ready ? `\n${ready}` : ""}`);
 }
@@ -45,7 +49,7 @@ async function check(lesson, taskArg) {
   demandLesson(lesson);
   const numbers = taskArg ? [getTask(config, taskArg)] : config.tasks.map((_, index) => index + 1);
   console.log("Убираю всё из кластера и запускаю ваш deploy.sh…");
-  (await prepare()).forEach((line) => console.log(line));
+  (await prepare(config)).forEach((line) => console.log(line));
   let solved = 0;
   for (const number of numbers) {
     const task = config.tasks[number - 1];
@@ -74,6 +78,15 @@ try {
   else if (command === "solution") {
     const lesson = getLesson(first);
     console.log(readSolution(lesson, getTask(await loadLesson(lesson), second)));
+  } else if (command === "guests") {
+    if (!FLOWS[first]) throw new Stop(`К кому пустить гостей: ${Object.keys(FLOWS).join(" или ")}? Например: lab guests price`);
+    await doctor();
+    await guests(first);
+  } else if (command === "night") {
+    await doctor();
+    console.log("Ночь. Облако просит всех уйти с узла…");
+    const { done, left, seconds } = await night();
+    console.log(done ? `Утро. Узел освобождали ${seconds} секунд.` : `Прошло ${seconds} секунд, а узел не освободился: ${left.join(", ")} выселить не дают.`);
   } else if (command === "selftest") {
     await doctor();
     ok = await (await import("./selftest.mjs")).selftest(first && getLesson(first), second && Number(second), Number(third ?? 1));

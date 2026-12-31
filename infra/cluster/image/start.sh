@@ -12,6 +12,7 @@ apiVersion: kubelet.config.k8s.io/v1beta1
 kind: KubeletConfiguration
 failCgroupV1: false
 failSwapOn: false
+syncFrequency: 10s
 crashLoopBackOff: { maxContainerRestartPeriod: 10s }
 systemReserved: { cpu: "$spare_cores", memory: ${spare_memory}Mi }
 END

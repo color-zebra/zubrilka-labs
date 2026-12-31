@@ -1,0 +1,6 @@
+# В пароле был лишний символ: перевод строки в самом конце. stringData кодировать не нужно.
+manifests/settings.yaml
+-data:
+-  BASE_PASSWORD: bm92eWotcHJpYm95Cg==
++stringData:
++  BASE_PASSWORD: "novyj-priboy"

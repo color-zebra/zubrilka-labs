@@ -1,0 +1,7 @@
+# Числом копий управляет автомасштабирование. Второму хозяину в файле делать нечего.
+manifests/price.yaml
+ spec:
+-  replicas: 2
+   selector:
+     matchLabels:
+       app: price

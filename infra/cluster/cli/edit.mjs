@@ -7,7 +7,7 @@
 //
 // Имя файла — отдельной строкой. Первая колонка — знак: «-» убрать, «+» вписать, пробел — соседняя строка, по таким и находится
 // место. Дальше строка файла целиком. Пустая строка разделяет куски, «# …» — пояснение.
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { TOURS } from "./world.mjs";
 
 export function parse(text) {
@@ -30,6 +30,11 @@ export function parse(text) {
 export function edit(text) {
   for (const { file, lines } of parse(text)) {
     const path = `${TOURS}/${file}`;
+    // Файла ещё нет, и все строки с плюсом — значит, ученик его создаёт.
+    if (!existsSync(path) && lines.every(({ sign }) => sign === "+")) {
+      writeFileSync(path, `${lines.map((line) => line.text).join("\n")}\n`);
+      continue;
+    }
     const now = readFileSync(path, "utf8").split("\n");
     const old = lines.filter(({ sign }) => sign !== "+").map((line) => line.text);
     const fresh = lines.filter(({ sign }) => sign !== "-").map((line) => line.text);

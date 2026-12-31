@@ -71,3 +71,25 @@ export function serve({ name, routes, port = 8080, boot = 0, lab = {}, isReady =
     response.writeHead(command ? 200 : 404, { "content-type": "application/json" }).end(JSON.stringify(result ?? { ok: true }));
   }).listen(9090);
 }
+
+/**
+ * Копия делает эту работу по одной: на каждую уходит 40 мс, из них процессор занят три. Значит, одна копия обслужит 25 запросов в секунду
+ * на любом компьютере. В очереди помещается полсотни, остальным — отказ.
+ */
+export function oneByOne() {
+  let last = Promise.resolve();
+  let waiting = 0;
+  return (task = async () => {}) => {
+    if (waiting >= 50) return Promise.reject(new Error("слишком много гостей, не успеваю"));
+    waiting += 1;
+    const turn = last.then(async () => {
+      const rest = new Promise((resolve) => setTimeout(resolve, 40));
+      work(3);
+      const result = await task();
+      await rest;
+      return result;
+    });
+    last = turn.catch(() => {}).then(() => { waiting -= 1; });
+    return turn;
+  };
+}

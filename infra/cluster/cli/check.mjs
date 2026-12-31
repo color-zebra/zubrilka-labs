@@ -14,12 +14,12 @@ export function demandLesson(lesson) {
 }
 
 /** Утро перед проверкой. Строки для ученика; пусто — всё выкатилось. */
-export async function prepare() {
+export async function prepare({ outside } = {}) {
   const said = [];
   const fixed = fixLineEnds();
   if (fixed.length > 0) said.push(`Редактор сохранил файл с концами строк Windows, исправлено: ${fixed.join(", ")}.`);
   giveBack();
-  const { broken, err } = await morning();
+  const { broken, err } = await morning({ outside });
   if (broken) said.push(`deploy.sh остановился с ошибкой. Дальше неё CI не пойдёт:\n${err.split("\n").slice(-6).join("\n").replace(/^/gm, "  ")}`);
   await settle();
   return said;

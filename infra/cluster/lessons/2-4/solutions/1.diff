@@ -1,0 +1,4 @@
+# Программа читает настройки один раз, при запуске. Поменялись настройки — нужны новые копии.
+deploy.sh
+ kubectl apply -f manifests/
++kubectl rollout restart deployment price

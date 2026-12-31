@@ -50,11 +50,12 @@ export async function base(command) {
 }
 
 /** Утро: всё, что заведено в кластере, исчезает, и CI выкатывает то, что лежит в папке. */
-export async function morning({ wait, folder } = {}) {
+export async function morning({ wait, folder, outside } = {}) {
   await kubectl(["delete", "namespace", "tours", "--ignore-not-found"], { limit: 90 });
   const { code, err } = await kubectl(["create", "namespace", "tours"]);
   if (code !== 0) throw new Error(`Не получилось подготовить кластер: ${err}`);
   await base("clear");
+  await outside?.();
   return deploy({ wait, folder });
 }
 

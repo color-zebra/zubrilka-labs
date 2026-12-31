@@ -21,7 +21,8 @@ export async function selftest(only, onlyTask, times) {
   }
 
   for (const lesson of lessons.filter((name) => !only || name === only)) {
-    const { tasks } = await loadLesson(lesson);
+    const config = await loadLesson(lesson);
+    const { tasks } = config;
     const solutions = tasks.map((_, index) => readSolution(lesson, index + 1));
     /** Папка в начале урока, прошлые задания решены эталоном. */
     const begin = (index) => {
@@ -37,10 +38,10 @@ export async function selftest(only, onlyTask, times) {
         try {
           if (answer?.run) {
             // Ученик выкатил, починил руками и только потом проверяет.
-            await prepare();
+            await prepare(config);
             await run("bash", ["-c", answer.run], { cwd: TOURS });
           }
-          const said = await prepare();
+          const said = await prepare(config);
           problems = await checkTask(task);
           if (process.env.LAB_VERBOSE && problems.length > 0) problems.unshift(...said);
         } catch (error) {
@@ -73,7 +74,7 @@ export async function selftest(only, onlyTask, times) {
     }
     if (!onlyTask) {
       begin(tasks.length);
-      await prepare();
+      await prepare(config);
       for (const [index, task] of tasks.entries()) {
         const problems = await checkTask(task);
         report(problems.length === 0, `${lesson}, задание ${index + 1}: держится до конца урока`, problems);
