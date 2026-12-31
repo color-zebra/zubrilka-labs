@@ -6,6 +6,7 @@
 - [db](db/README.md) — серия «Базы данных».
 - [server](server/README.md) — серия «Серверная инженерия».
 - [infra](infra/README.md) — серия «Инфраструктура веба». Нужен Docker 28.0 или новее.
+- [infra/cluster](infra/cluster/README.md) — та же серия, кластер Kubernetes в Docker.
 - [ml](ml/README.md) — серия «Продуктовый инженер с ИИ», своя модель.
 - [ai](ai/README.md) — та же серия, ИИ в продакшене.
 
