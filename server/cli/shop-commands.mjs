@@ -1,9 +1,10 @@
 // Команды ученика в уроках 5-*: книга платёжного сервиса, его настроение и свой запрос.
 import { PAY_MODES } from "../app/pay-sign.mjs";
-import { query } from "./db.mjs";
+import { currentLesson, query } from "./db.mjs";
 import { table } from "./gauges.mjs";
 import { ask } from "./http.mjs";
 import { age, BOOKING, PAYMENT, postOffice, said, service, serviceBook, setMail } from "./shop.mjs";
+import { freshCode } from "./thief-commands.mjs";
 import { Stop } from "./world.mjs";
 
 const NOW = {
@@ -73,9 +74,27 @@ export async function books() {
       back ? back.toFixed(2) : "—", mine ? BOOKING[mine.booking] : "—",
     ];
   })]);
+  // Сверять день сервер научится в уроке 5-3.
+  if (/^5-[12]$/.test(await currentLesson())) return;
   const [last] = await query("SELECT day, payments, differences FROM checks ORDER BY id DESC LIMIT 1");
   const today = new Date(Date.now() + 3 * 3_600_000).toISOString().slice(0, 10);
   console.log(last ? `\nПоследняя сверка: день ${last.day}, платежей в отчёте ${last.payments}, расхождений ${last.differences}.` : `\nСверки ещё не было. Сверить сегодняшний день: lab send POST /books/${today}`);
+}
+
+const PHOTO = { waiting: "ждём файл", checking: "проверяем", shown: "видят гости", gone: "удалено" };
+/** Что записано о фото и что на самом деле лежит в хранилище. */
+export async function photos() {
+  const { storage } = await import("./storage.mjs");
+  const files = await storage.list().catch(() => {
+    throw new Stop("Хранилище файлов не отвечает. Поднимите его: docker compose --profile outside up -d --wait");
+  });
+  const rows = await query("SELECT id, flat_id, key, status FROM photos ORDER BY id");
+  const kept = new Set((await query("SELECT key FROM inspection_photos")).map(({ key }) => key));
+  if (!files.length && !rows.length) return console.log("Фотографий нет: ни записей, ни файлов.");
+  const size = (key) => files.find((file) => file.key === key)?.size;
+  table([["фото", "квартира", "байт", "что записано", "файл"],
+    ...rows.map(({ id, flat_id, key, status }) => [id, flat_id, size(key) ?? "файла нет", PHOTO[status], key]),
+    ...files.filter(({ key }) => !rows.some((row) => row.key === key)).map(({ key, size: bytes }) => ["—", "—", bytes, kept.has(key) ? "снимок «Осмотра»" : "ничей: записи нет", key])]);
 }
 
 const HOW = "Например: lab send POST /bookings/1/pay amount=100";
@@ -91,6 +110,7 @@ export async function send([method, path, ...pairs]) {
   }));
   const guest = as && /^(?:guest)?(\d+)$/.exec(as)?.[1];
   if (as && !guest) throw new Stop(`Не знаю гостя «${as}». Есть guest1 … guest60.`);
+  await freshCode();
   const reply = await ask(method, path, { body: method === "GET" ? undefined : body, headers: guest ? { "x-guest": guest } : {} });
   console.log(typeof reply.body === "object" && reply.body ? `${reply.status} ${JSON.stringify(reply.body, null, 2)}` : `${said(reply)}${reply.body ? ` ${reply.body}` : ""}`);
 }

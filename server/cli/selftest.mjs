@@ -34,7 +34,7 @@ export async function selftest(only, onlyTask, times) {
   }
 
   for (const lesson of lessons.filter((name) => !only || name === only || name.startsWith(`${only}-`))) {
-    const { tasks } = await loadLesson(lesson);
+    const { tasks, finale } = await loadLesson(lesson);
     const solutions = tasks.map((_, index) => readSolution(lesson, index + 1));
     /** Код ученика, который верно сделал прошлые задания, а в этом написал answers. */
     const put = (index, ...answers) => {
@@ -73,6 +73,10 @@ export async function selftest(only, onlyTask, times) {
       for (const [index, task] of tasks.entries()) {
         const problems = await checkTask(lesson, task);
         report(problems.length === 0, `${lesson}, задание ${index + 1}: держится до конца урока`, problems);
+      }
+      if (finale) {
+        const problems = await checkTask(lesson, { probe: finale });
+        report(problems.length === 0, `${lesson}: день в конце практикума сошёлся`, problems);
       }
     }
   }

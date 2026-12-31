@@ -12,16 +12,19 @@ export const newPostOffice = () => ({
   letters: [], calls: [],
 });
 
-const TRAP = "http://letters:8025/api/v1/send";
+const TRAP = "http://letters:8025/api/v1";
 const REFUSALS = { "нет ящика": [550, "Такого ящика нет"], "ящик полон": [452, "Ящик переполнен, попробуйте позже"] };
 
 /** Копия письма для человека. Ловушка не поднята — не беда. */
-function show({ to, subject, text, html, headers }) {
-  fetch(TRAP, {
+function show({ from, to, subject, text, html, headers }) {
+  fetch(`${TRAP}/send`, {
     method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(3000),
-    body: JSON.stringify({ From: { Email: "bron@mail.klyuch.example", Name: "Ключ" }, To: [{ Email: to }], Subject: subject, Text: text, ...(html && { HTML: html }), ...(headers && { Headers: headers }) }),
+    body: JSON.stringify({ From: { Email: from ?? "bron@mail.klyuch.example", Name: "Ключ" }, To: [{ Email: to }], Subject: subject, Text: text, ...(html && { HTML: html }), ...(headers && { Headers: headers }) }),
   }).catch(() => {});
 }
+
+/** Урок начинается с пустой ловушки. */
+export const emptyTrap = () => fetch(`${TRAP}/messages`, { method: "DELETE", signal: AbortSignal.timeout(3000) }).catch(() => {});
 
 export async function takeLetter(office, letter, key, response, visible) {
   const mode = office.plan.shift() ?? office.mode;

@@ -16,8 +16,8 @@ export const hasWorkers = (lesson) => /^[35]/.test(lesson);
 export async function cleanOutside(lesson) {
   if (!lesson.startsWith("5")) return;
   await (await import("./shop.mjs")).cleanShop();
-  // Хранилище нужно только уроку о фотографиях.
-  if (lesson === "5-5") await (await import("./storage.mjs")).cleanStorage();
+  // Хранилище нужно уроку о фотографиях и дню в конце практикума.
+  if (/^5-[56]$/.test(lesson)) await (await import("./storage.mjs")).cleanStorage();
 }
 
 export const loadLesson = async (lesson) => (await import(`/lab/lessons/${lesson}/lesson.mjs`)).default;

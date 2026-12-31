@@ -4,7 +4,7 @@
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { eventBody, signature } from "./pay-sign.mjs";
-import { newPostOffice, takeLetter } from "./post-office.mjs";
+import { emptyTrap, newPostOffice, takeLetter } from "./post-office.mjs";
 
 const siteOf = (owner) => `http://${owner === "student" ? "server" : `server-${owner}`}:3000`;
 const newShop = (owner) => ({
@@ -241,6 +241,7 @@ createServer(async (request, response) => {
     if (second === "reset") {
       if (shops.has(first)) shops.get(first).gone = true;
       shops.delete(first);
+      if (first === "student") await emptyTrap();
       return send(response, 200, { ok: true });
     }
     if (second === "v1") return await serveApi(shopOf(first), third, request, response, url);

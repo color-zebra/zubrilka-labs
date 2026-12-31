@@ -4,12 +4,15 @@ CREATE EXTENSION btree_gist;
 CREATE TABLE guests (
   id integer PRIMARY KEY,
   name text NOT NULL,
-  email text NOT NULL UNIQUE
+  email text NOT NULL UNIQUE,
+  -- Согласился ли получать рассылку (с урока 5-6).
+  news boolean NOT NULL DEFAULT false
 );
-INSERT INTO guests
+INSERT INTO guests (id, name, email, news)
 SELECT n,
   (ARRAY['Дарья Ёлкина','Семён Ушаков','Рената Гильманова','Олег Пак','Вера Соболь','Тимур Асадов','Нина Щукина','Лев Горохов','Эльза Кох','Борис Чайка'])[(n - 1) % 10 + 1],
-  'guest' || n || '@example.com'
+  'guest' || n || '@example.com',
+  n <= 30
 FROM generate_series(1, 60) AS n;
 
 CREATE TABLE flats (
@@ -152,4 +155,35 @@ CREATE TABLE photos (
 CREATE TABLE inspection_photos (
   booking_id integer NOT NULL,
   key text PRIMARY KEY
+);
+
+-- Письма, которые мы должны людям (с урока 5-6). waiting — ждёт отправки, sent — ушло, refused — не уйдёт.
+CREATE TABLE letters (
+  id integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+  kind text NOT NULL CHECK (kind IN ('booked', 'news')),
+  -- О чём: номер брони или рассылки.
+  about text NOT NULL,
+  email text NOT NULL,
+  subject text NOT NULL,
+  text text NOT NULL,
+  token text,
+  status text NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'sent', 'refused')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (kind, about, email)
+);
+CREATE SEQUENCE news_numbers START 1;
+
+-- Чья ссылка «Больше не присылать».
+CREATE TABLE mail_tokens (
+  token text PRIMARY KEY,
+  email text NOT NULL
+);
+
+-- Кому больше не писать. kind: news — рассылки, all — ничего.
+CREATE TABLE do_not_mail (
+  email text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('news', 'all')),
+  reason text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (email, kind)
 );
