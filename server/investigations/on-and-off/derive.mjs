@@ -43,6 +43,15 @@ export default ({ read }) => {
   const inLog = (text) => text.split("\n").filter((line) => { const at = Date.parse(line.slice(0, 29)) / 1000; return at >= wave.from - 4 && at <= wave.to + 5; });
   const errors = (door) => read(`exports-today/${door}-error.log`).split("\n").filter((line) => { const at = Date.parse(`${line.slice(0, 19).replaceAll("/", "-").replace(" ", "T")}+03:00`) / 1000; return at >= wave.from - 2 && at <= wave.to + 5; });
 
+  // Подпись улики error-log говорит и о второй машине: в эти же секунды такие же строки, а о страницах timed out нет нигде.
+  for (const door of DOORS) {
+    const lines = errors(door);
+    const silent = new Set(lines.flatMap((line) => /timed out.*upstream: "http:\/\/([\d.]+):/.exec(line)?.[1] ?? []));
+    const nobody = count(lines, (line) => line.includes("no live upstreams"));
+    const pages = count(read(`exports-today/${door}-error.log`).split("\n"), (line) => line.includes("timed out") && !line.includes("GET /api/export"));
+    if (silent.size !== COPIES.length || nobody === 0 || pages > 0) throw new Error(`${door}: молчали копий ${silent.size}, no live upstreams ${nobody}, timed out о страницах ${pages}`);
+  }
+
   const usage = read("exports-today/usage.jsonl").trim().split("\n").map((line) => JSON.parse(line));
   const restarts = read("exports-today/copies.txt");
   const memory = (copy) => usage.flatMap(({ rows }) => rows.filter((row) => row.startsWith(`${copy}-`)).map((row) => Number.parseFloat(row.split(";")[2])));
