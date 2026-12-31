@@ -20,9 +20,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
-        lessons: ["2-1", "2-2"]
+        lessons: ["2-1", "2-2", "2-3", "2-4", "2-5", "2-6"]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 100
     defaults:
       run:
         working-directory: infra/cluster
