@@ -31,8 +31,10 @@ jobs:
           - { practicum: 4, lessons: '4-4 4-5' }
           - { practicum: 4, lessons: '4-6' }
           - { practicum: 5, lessons: '5-1 5-2' }
-          - { practicum: 5, lessons: '5-3 5-4' }
-          - { practicum: 5, lessons: '5-5 5-6' }
+          - { practicum: 5, lessons: '5-3' }
+          - { practicum: 5, lessons: '5-4' }
+          - { practicum: 5, lessons: '5-5' }
+          - { practicum: 5, lessons: '5-6' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
