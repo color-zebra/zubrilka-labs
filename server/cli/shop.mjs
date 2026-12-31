@@ -27,7 +27,7 @@ export const as = (guest) => ({ headers: { "x-guest": String(guest) } });
 export const said = ({ status, body, error }) =>
   status === 0 ? `ответа нет: ${error}` : `${status}${body?.title ?? body?.message ? ` «${body.title ?? body.message}»` : ""}`;
 export const ok = ({ status }) => status >= 200 && status < 300;
-export const money = (kopecks) => `${(kopecks / 100).toLocaleString("ru-RU")} ₽`;
+export const money = (kopecks) => `${(kopecks / 100).toLocaleString("ru-RU", { minimumFractionDigits: kopecks % 100 ? 2 : 0, maximumFractionDigits: 2 })} ₽`;
 
 /** Гость бронирует: по умолчанию три ночи с 4 июля. */
 export async function book(guest, flatId, { day = "2033-07-04", nights = 3 } = {}) {
@@ -92,6 +92,17 @@ export async function putWaiting(count, from = 0) {
   );
   return rows.map(({ id, booking_id, amount, service_id }) => ({ id, serviceId: service_id, booking: { id: booking_id, total: Number(amount) } }));
 }
+
+/** Прошло столько минут: брони и платежи стали старше. Без номеров — все, с номерами — только эти брони. */
+export async function age(minutes, bookingIds = null) {
+  await query("UPDATE payments SET created_at = created_at - make_interval(mins => $1) WHERE $2::integer[] IS NULL OR booking_id = ANY($2)", [minutes, bookingIds]);
+  await query("UPDATE bookings SET created_at = created_at - make_interval(mins => $1) WHERE $2::integer[] IS NULL OR id = ANY($2)", [minutes, bookingIds]);
+}
+
+/** Возвраты, которые сервис выполнил по этому платежу. */
+export const refundsOf = async (serviceId) => (await serviceBook()).refunds.filter(({ payment, status }) => payment === serviceId && status === "succeeded");
+/** Письма этому гостю. */
+export const lettersTo = async (guest) => (await postOffice()).letters.filter(({ to }) => to === `guest${guest}@example.com`);
 
 /** Ждёт, пока бронь станет такой. false — не дождались. */
 export const bookingTurns = (id, status, ms = 5000) => until(async () => (await bookingOf(id)).status === status, ms);

@@ -15,6 +15,8 @@ const newShop = (owner) => ({
   patience: 3000, repeat: 2000,
   /** Как ответить на ближайшие вопросы о платеже, по одному: "отвечает", "отказывает", "молчит" или { status }. Потом — как обычно. */
   answers: [],
+  /** Наши номера, о которых сервис не отвечает вовсе. */
+  silentAbout: [],
   /** То же для возвратов: "отвечает", "отказывает", "молчит", "поздно", "денег нет". */
   refundPlan: [],
   payments: [], refunds: [],
@@ -77,6 +79,14 @@ async function settle(shop, payment, status) {
 
 const amountOk = (amount) => /^\d+\.\d{2}$/.test(amount ?? "") && Number(amount) > 0;
 const kopecks = (amount) => Number(amount.replace(".", ""));
+/** Комиссия 2,4 %: с каждого платежа отдельно, половина копейки — вверх. */
+const feeOf = (amount) => {
+  const fee = Math.floor((kopecks(amount) * 24 + 500) / 1000);
+  return `${Math.floor(fee / 100)}.${String(fee % 100).padStart(2, "0")}`;
+};
+/** День по Москве: она на три часа впереди всемирного времени. */
+const dayOf = (at) => new Date(at + 3 * 3_600_000).toISOString().slice(0, 10);
+const showRefund = ({ id, order, payment, amount, status, reason }) => ({ id, order, payment, amount, status, ...(reason && { reason }) });
 const show = (payment) => payment && { id: payment.id, order: payment.order, amount: payment.amount, status: payment.status };
 
 /** Знакомый ключ повтора: отвечаем то же, что в первый раз, и ничего нового не делаем. */
@@ -104,11 +114,40 @@ const API = {
   /** ?order=p-1 — платежи с этим номером: их бывает и ни одного, и два. */
   async "GET payments"(shop, { url, reply }) {
     const plan = shop.answers.shift() ?? (["молчит", "дважды", "раньше", "поздно"].includes(shop.mode) ? "отвечает" : shop.mode);
-    if (plan === "молчит") return;
+    if (plan === "молчит" || shop.silentAbout.includes(url.searchParams.get("order"))) return;
     if (plan === "отказывает") return reply(500, { error: "Сервис сломался" });
     await pause(shop.delay);
     const found = shop.payments.filter(({ order }) => order === url.searchParams.get("order")).map(show);
     reply(200, { payments: plan.status ? found.map((payment) => ({ ...payment, status: plan.status })) : found });
+  },
+
+  /** { payment, amount, order }: номер платежа у сервиса, сколько вернуть и, если есть, номер возврата у магазина. */
+  async "POST refunds"(shop, { body, key, reply, response }) {
+    const payment = shop.payments.find(({ id }) => id === body.payment);
+    if (!payment || !amountOk(body.amount)) return reply(400, { error: "Нужны payment, номер платежа, и amount вида «12600.00»" });
+    const plan = shop.refundPlan.shift() ?? (shop.mode === "отказывает" ? shop.mode : "отвечает");
+    if (plan === "молчит") return;
+    if (plan === "отказывает") return reply(500, { error: "Сервис сломался" });
+    let refund = known(shop.refunds, key);
+    if (!refund) {
+      const returned = shop.refunds.filter((one) => one.payment === payment.id && one.status === "succeeded").reduce((sum, { amount }) => sum + kopecks(amount), 0);
+      if (payment.status !== "succeeded" || returned + kopecks(body.amount) > kopecks(payment.amount)) return reply(400, { error: "Возвращаете больше, чем заплатили" });
+      refund = { id: code("rf"), key, payment: payment.id, order: body.order ?? null, amount: body.amount, status: plan === "денег нет" ? "failed" : "succeeded", ...(plan === "денег нет" && { reason: "мало денег на балансе" }), at: Date.now() };
+      shop.refunds.push(refund);
+    }
+    if (plan === "поздно") return;
+    await pause(shop.delay);
+    if (!response.destroyed) reply(200, showRefund(refund));
+  },
+
+  /** ?day=2033-05-15 — всё, что прошло за день по московскому времени. */
+  async "GET report"(shop, { url, reply }) {
+    if (shop.mode === "отказывает") return reply(500, { error: "Сервис сломался" });
+    const today = ({ status, at }) => status === "succeeded" && dayOf(at) === url.searchParams.get("day");
+    reply(200, {
+      payments: shop.payments.filter(today).map(({ order, id, amount }) => ({ order, payment: id, amount, fee: feeOf(amount) })),
+      refunds: shop.refunds.filter(today).map(({ order, id, payment, amount }) => ({ order, refund: id, payment, amount })),
+    });
   },
 };
 
@@ -180,11 +219,14 @@ const CONTROL = {
   "POST mail": ({ mail }, settings) => (Object.assign(mail, settings), { ok: true }),
   /** Поменять запись в книге сервиса молча: { id, … }. */
   "POST rewrite": (shop, { id, ...changes }) => ({ ok: Boolean(Object.assign(shop.payments.find((one) => one.id === id) ?? {}, changes).id) }),
-  /** Платёж, о котором «Ключ» сервис не просил. */
+  /** Платёж, о котором «Ключ» сервис не просил. Можно и список. */
   "POST put": (shop, payment) => {
-    const full = { id: code("pay"), key: null, back: null, status: "waiting", created: Date.now(), at: null, ...payment };
-    shop.payments.push(full);
-    return full;
+    const [first] = [payment].flat().map((one) => {
+      const full = { id: code("pay"), key: null, back: null, status: "waiting", created: Date.now(), at: null, ...one };
+      shop.payments.push(full);
+      return full;
+    });
+    return first;
   },
 };
 

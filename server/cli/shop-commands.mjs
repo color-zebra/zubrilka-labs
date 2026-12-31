@@ -1,8 +1,9 @@
 // Команды ученика в уроках 5-*: книга платёжного сервиса, его настроение и свой запрос.
 import { PAY_MODES } from "../app/pay-sign.mjs";
+import { query } from "./db.mjs";
 import { table } from "./gauges.mjs";
 import { ask } from "./http.mjs";
-import { PAYMENT, postOffice, said, service, serviceBook, setMail } from "./shop.mjs";
+import { age, BOOKING, PAYMENT, postOffice, said, service, serviceBook, setMail } from "./shop.mjs";
 import { Stop } from "./world.mjs";
 
 const NOW = {
@@ -45,6 +46,36 @@ export async function mail(mode) {
   const { mode: today, letters } = await postOffice();
   console.log(`Почта сейчас: ${today}. ${letters.length ? `Писем ушло ${letters.length}, последние:` : "Писем не было."}`);
   if (letters.length) table([["кому", "тема"], ...letters.slice(-15).map(({ to, subject }) => [to, subject])]);
+}
+
+/** Время вперёд: всё, что записано, стало старше. */
+export async function later(value) {
+  const minutes = Number(value);
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) throw new Stop("На сколько минут вперёд? Например: lab later 5, от 1 до 1440.");
+  await age(minutes);
+  console.log(`Прошло минут: ${minutes}. Все брони и платежи стали на столько старше.`);
+}
+
+const roubles = (kopecks) => (kopecks / 100).toFixed(2);
+/** Две книги рядом: наша и сервиса. */
+export async function books() {
+  const ours = await query("SELECT p.id, p.amount, p.status, b.status AS booking FROM payments p JOIN bookings b ON b.id = p.booking_id ORDER BY p.created_at");
+  const { payments, refunds } = await serviceBook();
+  const ids = [...new Set([...ours.map(({ id }) => id), ...payments.map(({ order }) => order)])];
+  if (!ids.length) return console.log("Обе книги пусты: никто ещё не платил.");
+  table([["номер", "у нас", "у сервиса", "вернули", "бронь"], ...ids.slice(-20).map((id) => {
+    const mine = ours.find((one) => one.id === id);
+    const theirs = payments.filter(({ order }) => order === id);
+    const back = refunds.filter(({ payment, status }) => status === "succeeded" && theirs.some((one) => one.id === payment)).reduce((sum, { amount }) => sum + Number(amount), 0);
+    return [
+      id, mine ? `${roubles(mine.amount)}, ${PAYMENT[mine.status]}` : "нет такого",
+      theirs.map(({ amount, status }) => `${amount}, ${PAYMENT[status]}`).join(" и ") || "нет такого",
+      back ? back.toFixed(2) : "—", mine ? BOOKING[mine.booking] : "—",
+    ];
+  })]);
+  const [last] = await query("SELECT day, payments, differences FROM checks ORDER BY id DESC LIMIT 1");
+  const today = new Date(Date.now() + 3 * 3_600_000).toISOString().slice(0, 10);
+  console.log(last ? `\nПоследняя сверка: день ${last.day}, платежей в отчёте ${last.payments}, расхождений ${last.differences}.` : `\nСверки ещё не было. Сверить сегодняшний день: lab send POST /books/${today}`);
 }
 
 const HOW = "Например: lab send POST /bookings/1/pay amount=100";

@@ -51,7 +51,9 @@ CREATE TABLE payments (
   service_id text,
   page text,
   created_at timestamptz NOT NULL DEFAULT now(),
-  paid_at timestamptz
+  paid_at timestamptz,
+  -- Сколько из этого уже возвращено или обещано (с урока 5-4). Больше, чем заплачено, база не запишет.
+  refunded bigint NOT NULL DEFAULT 0 CHECK (refunded BETWEEN 0 AND amount)
 );
 CREATE INDEX ON payments (booking_id);
 
@@ -85,4 +87,69 @@ CREATE TABLE jobs (
   taken_until timestamptz,
   not_before timestamptz NOT NULL DEFAULT now(),
   created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Отчёт платёжного сервиса за один день (с урока 5-3): только прошедшие платежи. order_id — наш номер.
+CREATE TABLE report (
+  order_id text PRIMARY KEY,
+  amount bigint NOT NULL
+);
+
+-- Что и когда сверили. Нет записи за день — его никто не проверял.
+CREATE TABLE checks (
+  id integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+  -- По часам платёжного сервиса, по Москве.
+  day date NOT NULL,
+  payments integer NOT NULL,
+  differences integer NOT NULL,
+  checked_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Акции (с урока 5-4): столько ночей в этой квартире — за такую цену.
+CREATE TABLE offers (
+  flat_id integer NOT NULL REFERENCES flats (id),
+  nights integer NOT NULL,
+  total bigint NOT NULL,
+  PRIMARY KEY (flat_id, nights)
+);
+INSERT INTO offers VALUES (20, 3, 1000000), (21, 7, 100), (22, 3, 900000);
+
+-- Сколько стоит каждая ночь брони, копейки. Записывают один раз, при бронировании.
+CREATE TABLE nights (
+  booking_id integer NOT NULL REFERENCES bookings (id),
+  day date NOT NULL,
+  price bigint NOT NULL,
+  PRIMARY KEY (booking_id, day)
+);
+
+-- Возвраты. way: service — через платёжный сервис, bank — переводом со счёта. status: asked — записан, done — деньги ушли, failed — не вышел.
+CREATE SEQUENCE refund_numbers START 301;
+CREATE TABLE refunds (
+  id text PRIMARY KEY,
+  payment_id text NOT NULL REFERENCES payments (id),
+  amount bigint NOT NULL CHECK (amount > 0),
+  way text NOT NULL CHECK (way IN ('service', 'bank')),
+  reason text NOT NULL,
+  status text NOT NULL DEFAULT 'asked' CHECK (status IN ('asked', 'done', 'failed')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  done_at timestamptz
+);
+
+-- Фотографии квартир (с урока 5-5): строка здесь, а сам файл — в хранилище под именем key.
+CREATE TABLE photos (
+  id integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+  flat_id integer NOT NULL REFERENCES flats (id),
+  key text NOT NULL,
+  place integer NOT NULL,
+  -- waiting — ждём файл, checking — проверяем, shown — показано, gone — удалено, но файл ещё лежит.
+  status text NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'checking', 'shown', 'gone')),
+  -- Какое фото это заменит.
+  replaces integer,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Снимки «Осмотра»: жилец снимает квартиру в день заезда. Файлы — в том же хранилище.
+CREATE TABLE inspection_photos (
+  booking_id integer NOT NULL,
+  key text PRIMARY KEY
 );

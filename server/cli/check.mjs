@@ -14,7 +14,10 @@ import { NO_SERVER, Stop } from "./world.mjs";
 export const hasWorkers = (lesson) => /^[35]/.test(lesson);
 /** Чужие системы уроков 5-* начинают с чистой книги. Остальным урокам они не нужны. */
 export async function cleanOutside(lesson) {
-  if (lesson.startsWith("5")) await (await import("./shop.mjs")).cleanShop();
+  if (!lesson.startsWith("5")) return;
+  await (await import("./shop.mjs")).cleanShop();
+  // Хранилище нужно только уроку о фотографиях.
+  if (lesson === "5-5") await (await import("./storage.mjs")).cleanStorage();
 }
 
 export const loadLesson = async (lesson) => (await import(`/lab/lessons/${lesson}/lesson.mjs`)).default;

@@ -69,6 +69,31 @@ services:
     ports:
       - "127.0.0.1:54425:8025"
 
+  # Хранилище файлов, настоящее S3 (урок 5-5): http://localhost:54439. Ключи учебные, порт открыт только этому компьютеру.
+  storage: &storage
+    profiles: [outside]
+    image: dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
+    environment:
+      GARAGE_DEFAULT_ACCESS_KEY: &storage-key GK00000000000000000000000000000001
+      GARAGE_DEFAULT_SECRET_KEY: &storage-secret "0000000000000000000000000000000000000000000000000000000000000002"
+      GARAGE_DEFAULT_BUCKET: photos
+    volumes:
+      - ./storage/garage.toml:/etc/garage.toml:ro
+    ports:
+      - "127.0.0.1:54439:3900"
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  # У самопроверки свои файлы.
+  storage-selftest:
+    <<: *storage
+    profiles: [selftest]
+    ports: []
+
   # Сервер «Ключа». Код — в workspace/server/src, после сохранения перезапускается сам. Запускает его надзиратель, app/keeper.mjs.
   server: &server
     build: ./image
@@ -85,6 +110,9 @@ services:
       NEIGHBORS_URL: http://neighbors:4000/student
       REDIS_URL: redis://neighbors:6379/0
       PAYMENTS_URL: http://payments:4000/student
+      STORAGE_URL: http://storage:3900
+      STORAGE_KEY: *storage-key
+      STORAGE_SECRET: *storage-secret
     volumes:
       - ./app:/app:ro
       - ./workspace:/workspace:ro
@@ -109,6 +137,7 @@ services:
       NEIGHBORS_URL: http://neighbors:4000/selftest
       REDIS_URL: redis://neighbors:6380/1
       PAYMENTS_URL: http://payments:4000/selftest
+      STORAGE_URL: http://storage-selftest:3900
     volumes:
       - ./app:/app:ro
       - selftest:/workspace:ro
@@ -128,6 +157,8 @@ services:
       PGHOST: postgres
       PGUSER: postgres
       PGPASSWORD: postgres
+      STORAGE_KEY: *storage-key
+      STORAGE_SECRET: *storage-secret
     volumes:
       - .:/lab:ro
       - ./workspace:/lab/workspace

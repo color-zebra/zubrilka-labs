@@ -38,6 +38,8 @@ const HELP = `Команды лаборатории (перед каждой —
                    один запрос своими руками; from=5.5.5.5 — с другого адреса; в уроках 5-* as=guest7 — от гостя 7
   sms              счёт от службы SMS (уроки 4-*)
   pay              книга платёжного сервиса (уроки 5-*); pay молчит — переключить: отвечает, молчит, дважды, раньше, поздно, отказывает
+  later 5          прошло пять минут: брони и платежи стали старше (уроки 5-*)
+  books            две книги рядом: наши платежи и книга платёжного сервиса (с урока 5-3)
   workers          что с исполнителями; workers 2 — держать двоих; workers убить, заморозить, разбудить, остановить
 
 Уроки: ${lessons.join(", ")}`;
@@ -140,7 +142,7 @@ async function stopServer() {
 }
 
 /** Приборы нужны, когда сервер болеет, сборка и тесты — когда он считает не то, а задания и банк — когда теряет дела. */
-const ONLY = { load: "1", profile: "1", heap: "1", build: "2", test: "2", checkout: "3", release: "3", jobs: "3", retry: "3", bank: "3", workers: "3", queue: "3-5", thief: "4", send: "4", sms: "4", stay: "3-6", stays: "3-6", locks: "3-6", pay: "5" };
+const ONLY = { load: "1", profile: "1", heap: "1", build: "2", test: "2", checkout: "3", release: "3", jobs: "3", retry: "3", bank: "3", workers: "3", queue: "3-5", thief: "4", send: "4", sms: "4", stay: "3-6", stays: "3-6", locks: "3-6", pay: "5", later: "5", books: "5" };
 async function checkPracticum(command) {
   const lesson = await currentLesson();
   if (command === "redis" && lesson && !(await loadLesson(lesson)).redis) throw new Stop(`Уроку ${lesson} Redis не нужен.`);
@@ -182,6 +184,8 @@ try {
   else if (command === "bank") await (await import("./gauges.mjs")).bank(first?.normalize("NFC"), second?.normalize("NFC"));
   else if (command === "thief") await (await import("./thief-commands.mjs")).thief(await currentLesson(), first);
   else if (command === "pay") await (await import("./shop-commands.mjs")).pay(first?.normalize("NFC"));
+  else if (command === "later") await (await import("./shop-commands.mjs")).later(first);
+  else if (command === "books") await (await import("./shop-commands.mjs")).books();
   else if (command === "send" && (await currentLesson())?.startsWith("5")) await (await import("./shop-commands.mjs")).send(process.argv.slice(3));
   else if (command === "send") await (await import("./thief-commands.mjs")).send(process.argv.slice(3));
   else if (command === "sms") await (await import("./thief-commands.mjs")).showBill();
