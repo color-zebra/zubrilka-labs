@@ -81,16 +81,16 @@ export async function neighborTrouble() {
 }
 
 /** Все прежние снимки на месте, не изменились и открываются через сайт: на диске может лежать всё, а программа его не прочтёт. Снимки самой проверки убираем. */
-export async function oldPhotosTrouble(role = "app", foto = "/var/uborka/foto") {
+export async function oldPhotosTrouble(role = "app", foto = "/var/uborka/foto", options = {}) {
   await root(role, `find ${foto} -name '*${PHOTO_MARK}-*' -delete`);
   const { out } = await root(role, `cd ${foto} && sha256sum -c --quiet /var/lib/lab/photos.sha 2>/dev/null | wc -l`);
   if (out !== "0") return `  Пропали или испортились прежние снимки: ${out || "все"}. Их обещали сохранить.`;
   // Если «Уборка» не открывается совсем, об этом скажут другие проверки.
-  if (role !== "app" || (await call("/health")).status !== 200) return null;
+  if (role !== "app" || (await call("/health", options)).status !== 200) return null;
   const photos = (await root(role, "cat /var/lib/lab/photos.sha")).out.split("\n").map((line) => line.split(/ [ *]/));
   const closed = [];
   for (const [sum, file] of photos) {
-    const answer = await call(`/photos/${file.replace("./", "")}`);
+    const answer = await call(`/photos/${file.replace("./", "")}`, options);
     if (answer.status !== 200 || createHash("sha256").update(answer.raw).digest("hex") !== sum) closed.push({ file, answer });
   }
   return closed.length ? `  Прежние снимки лежат на месте, но не открываются: ${closed.length}. Например, /photos/${closed[0].file.replace("./", "")} — ${seen(closed[0].answer)}.` : null;

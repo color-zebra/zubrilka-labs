@@ -7,7 +7,9 @@ import { ADDRESS, until } from "../../cli/world.mjs";
 const ZONE = "/etc/nsd/gavan.example.zone";
 const CONF = "/etc/nginx/conf.d/gavan.conf";
 const TEMPLATE = "/etc/gavan/gavan.conf.shablon";
-const NEW_PHONE = { room: "17", kb: 8000, timeout: 20_000 };
+// Второе и третье задания заходят прямо на door: сразу после починки имени ноутбук ещё минуту помнит лишний адрес, а жалоба не о нём.
+const DOOR = { host: ADDRESS.door };
+const NEW_PHONE = { room: "17", kb: 8000, timeout: 20_000, ...DOOR };
 
 /** Сто телефонов с пустой памятью: каждый спрашивает сервер имён, берёт один адрес из ответа и второго не пробует. */
 async function firstTryTrouble() {
@@ -30,8 +32,8 @@ async function firstTryTrouble() {
 async function heavyTrouble() {
   const photo = await sendPhoto(NEW_PHONE);
   if (photo.status !== 201) return `  Новый телефон прислал снимок на 8 МБ и получил: ${seen(photo)}.`;
-  const huge = await call("/photos?room=17&date=2032-12-17&id=proverka-huge", { method: "POST", headers: { "Content-Length": 1_000_000_000 }, body: Buffer.alloc(1000), timeout: 4000 });
-  return huge.status === 413 ? null : "  Кто-то прислал «снимок» на гигабайт, и его начали принимать. Диск на app — 64 МБ.";
+  const huge = await call("/photos?room=17&date=2032-12-17&id=proverka-huge", { ...DOOR, method: "POST", headers: { "Content-Length": 1_000_000_000 }, body: Buffer.alloc(1000), timeout: 4000 });
+  return huge.status === 413 ? null : "  Кто-то прислал «снимок» на гигабайт, и его начали принимать, вместо того чтобы сразу отказать. Такой файл займёт весь диск.";
 }
 
 export default {
@@ -53,7 +55,7 @@ export default {
     },
     {
       async probe() {
-        return [await photoTrouble(), await heavyTrouble(), await oldPhotosTrouble(), await neighborTrouble()];
+        return [await photoTrouble(DOOR), await heavyTrouble(), await oldPhotosTrouble("app", undefined, DOOR), await neighborTrouble()];
       },
       right: [
         { name: "сразу в шаблоне, и файл собрали заново", run: `# на door
@@ -72,19 +74,19 @@ sudo systemctl restart uborka` },
     {
       note: "Проверяю сертификат, проматываю два месяца и ночь, перезагружаю door и app…",
       async probe() {
-        const app = { secure: true, who: "Горничная" };
+        const app = { ...DOOR, secure: true, who: "Горничная" };
         const now = await opensTrouble(app);
         if (now) return now;
         await ageCerts();
         await new Promise((resolve) => setTimeout(resolve, 1000));
-        const before = await serialOf();
+        const before = await serialOf(NAME, DOOR);
         await night();
-        const fresh = await until(async () => ![undefined, before].includes(await serialOf()), 4000, 300);
+        const fresh = await until(async () => ![undefined, before].includes(await serialOf(NAME, DOOR)), 4000, 300);
         if (!fresh) return "  Прошла ещё одна ночь продления, а гостям показывают прежний сертификат. Через двадцать дней предупреждение вернётся.";
         await Promise.all([reboot("door"), reboot("app")]);
         const after = await opensTrouble(app);
-        const found = after ? [after] : [await heavyTrouble(), await photoTrouble(), await firstTryTrouble()];
-        return [...found.filter(Boolean).map((line) => `  После ночи и перезагрузки. ${line.trim()}`), await oldPhotosTrouble(), await neighborTrouble()];
+        const found = after ? [after] : [await heavyTrouble(), await photoTrouble(DOOR), await firstTryTrouble()];
+        return [...found.filter(Boolean).map((line) => `  После ночи и перезагрузки. ${line.trim()}`), await oldPhotosTrouble("app", undefined, DOOR), await neighborTrouble()];
       },
       right: [
         { name: "шаблон собрали из исправленного файла", run: `# на door\nsudo sh -c "sed 's/uborka\\.gavan\\.example/%NAME%/g' ${CONF} > ${TEMPLATE}"` },

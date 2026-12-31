@@ -116,10 +116,10 @@ ${RELOAD}` },
     {
       note: "Собираю отчёт и открываю страницу, которая зависла. Это до полуминуты…",
       async probe() {
-        const [report, stuck] = await Promise.all([call("/report", { timeout: 40_000 }), call("/rooms/13/history", { timeout: 15_000 })]);
+        const [report, stuck] = await Promise.all([call("/report", { timeout: 40_000 }), call("/rooms/13/history", { timeout: 12_000 })]);
         return [
           report.status !== 200 && `  Нелли запросила отчёт за месяц, http://uborka.gavan.example/report. Через ${Math.round(report.ms / 1000)} с она увидела: ${seen(report)}.`,
-          stuck.error === "ТИШИНА" && "  Страница истории апартамента, /rooms/13/history, зависла навсегда. Горничная ждала пятнадцать секунд, а ошибки так и не увидела.",
+          stuck.error === "ТИШИНА" && "  Страница истории апартамента, /rooms/13/history, зависла навсегда. Горничная ждала двенадцать секунд, а ошибки так и не увидела.",
           stuck.status === 200 && "  Страница истории апартамента открылась, хотя программа на неё не отвечает. Так не должно быть.",
         ];
       },
@@ -128,13 +128,13 @@ ${RELOAD}` },
       ],
       wrong: [
         { name: "подняли срок для всего сайта", heals: "nginx", run: `# на door\nsudo sed -i 's/proxy_read_timeout 5s;/proxy_read_timeout 60s;/' ${CONF}\n${RELOAD}` },
+        { name: "четырнадцать секунд всему сайту, а повторы только после ошибки", heals: "nginx", run: `# на door\nsudo sed -i -e 's/proxy_read_timeout 5s;/proxy_read_timeout 14s;/' -e 's/^  proxy_next_upstream .*/  proxy_next_upstream error http_500;/' ${CONF}\n${RELOAD}` },
         { name: "срока отчёта чуть не хватает", heals: "nginx", run: `# на door\nsudo sed -i 's/proxy_read_timeout 5s;/proxy_read_timeout 10s;/' ${CONF}\n${RELOAD}` },
       ],
     },
     {
       async probe() {
         const problems = [];
-        await mustRoot("door", "touch /run/lab-mark; sleep 0.05");
         for (let round = 0; round < 2; round += 1) {
           for (const [id, name] of Object.entries(MAIDS)) {
             const answer = await call("/my/floor", { headers: { Cookie: `maid=${id}` } });
@@ -143,8 +143,8 @@ ${RELOAD}` },
           }
         }
         if (problems.length) return [...new Set(problems)];
-        const { out: kept } = await root("door", `for dir in $(nginx -T 2>/dev/null | awk '$1 == "proxy_cache_path" {print $2}'); do find $dir -type f -newer /run/lab-mark -exec grep -l '"maid"' {} +; done`);
-        if (kept) return "  Каждая видит своё, но личные списки горничных nginx складывает к себе на диск, в общую память. Там им не место.";
+        const { out: kept } = await root("door", `for dir in $(nginx -T 2>/dev/null | awk '$1 == "proxy_cache_path" {print $2}'); do find $dir -type f -exec grep -l '"maid"' {} +; done`);
+        if (kept) return "  Каждая видит своё, но в общей памяти nginx, на диске door, лежат личные списки горничных. Там им не место.";
         const photo = await sendPhoto();
         if (photo.status !== 201) return `  Горничная прислала новый снимок и получила: ${seen(photo)}. До починки снимки принимались.`;
         for (let i = 0; i < 6; i += 1) await call(photo.path);
@@ -157,12 +157,13 @@ ${RELOAD}` },
       },
       right: [
         { name: "nginx слушается программу, старую память стёрли", run: `# на door\nsudo sed -i '/proxy_ignore_headers/d' ${CONF}\n${RELOAD}\nsudo find /var/cache/nginx/gavan -type f -delete` },
-        { name: "ответы с именем в память не брать и из неё не отдавать", run: `# на door\nsudo sed -i 's/^    proxy_cache gavan;/&\\n    proxy_no_cache $cookie_maid;\\n    proxy_cache_bypass $cookie_maid;/' ${CONF}\n${RELOAD}` },
+        { name: "ответы с именем в память не брать и из неё не отдавать", run: `# на door\nsudo sed -i 's/^    proxy_cache gavan;/&\\n    proxy_no_cache $cookie_maid;\\n    proxy_cache_bypass $cookie_maid;/' ${CONF}\n${RELOAD}\nsudo find /var/cache/nginx/gavan -type f -delete` },
       ],
       wrong: [
         { name: "выключили память целиком", heals: "nginx", run: `# на door\nsudo sed -i '/proxy_cache gavan;/d' ${CONF}\n${RELOAD}` },
         { name: "раздел /photos/ без знака ~: на /photos nginx отвечает переадресацией, снимки не принимаются", heals: "nginx", run: `# на door\nsudo sed -i 's#location ~ ^/(photos|my)/ {#location /photos/ {#' ${CONF}\n${RELOAD}` },
         { name: "добавили имя в ключ", heals: "nginx", run: `# на door\nsudo sed -i 's/^    proxy_cache gavan;/&\\n    proxy_cache_key $uri$cookie_maid;/' ${CONF}\n${RELOAD}` },
+        { name: "личное из памяти вывели, а прежние списки остались на диске", heals: "nginx", run: `# на laptop\ncurl -s -b maid=alina http://uborka.gavan.example/my/floor >/dev/null\n# на door\nsudo sed -i 's#location ~ ^/(photos|my)/ {#location ~ ^/photos/ {#' ${CONF}\n${RELOAD}` },
         { name: "послушались программу, а старую память оставили", heals: "nginx", run: `# на laptop\ncurl -s -b maid=alina http://uborka.gavan.example/my/floor >/dev/null\n# на door\nsudo sed -i '/proxy_ignore_headers/d' ${CONF}\n${RELOAD}` },
       ],
     },

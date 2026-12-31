@@ -40,4 +40,4 @@ export const ageCerts = () => root("door", `for conf in /etc/gavan-cert/renewal/
 for hook in /etc/gavan-cert/hooks/*; do [ ! -x "$hook" ] || "$hook"; done
 nginx -t -q && systemctl reload nginx`);
 
-export const serialOf = async (name = NAME) => (await call("/health", { secure: true, name })).serial;
+export const serialOf = async (name = NAME, options = {}) => (await call("/health", { secure: true, name, ...options })).serial;
