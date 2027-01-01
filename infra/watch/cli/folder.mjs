@@ -10,6 +10,8 @@ const everything = () => print(() => true);
 const readMark = () => (existsSync(MARK) ? JSON.parse(readFileSync(MARK, "utf8")) : {});
 
 export const currentLesson = () => (ours().length > 0 ? readMark().lesson : null);
+/** Когда начали урок. */
+export const startedAt = () => readMark().at ?? 0;
 
 /** Кладёт файлы урока. Прежние, если их правили, откладывает в папку old: имя папки — или null, если беречь нечего. */
 export function layOut(lesson, { keep = true } = {}) {
@@ -23,7 +25,7 @@ export function layOut(lesson, { keep = true } = {}) {
   }
   cpSync(`${LAB}/healthy`, FOLDER, { recursive: true });
   if (existsSync(`${LAB}/lessons/${lesson}/files`)) cpSync(`${LAB}/lessons/${lesson}/files`, FOLDER, { recursive: true, force: true });
-  writeFileSync(MARK, JSON.stringify({ lesson, print: everything() }));
+  writeFileSync(MARK, JSON.stringify({ lesson, print: everything(), at: Date.now() }));
   return kept;
 }
 

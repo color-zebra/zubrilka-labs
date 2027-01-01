@@ -1,0 +1,14 @@
+# Последний снимок сделан уже после удаления, нужен предыдущий. Поверх него — журнал до выбранного времени.
+beside.sh
+-snapshot=/copies/snapshots/$(ls /copies/snapshots | tail -1)
++snapshot=/copies/snapshots/$(ls /copies/snapshots | tail -2 | head -1)
+
+ listen_addresses = 'localhost'
++archive_mode = off
++restore_command = 'cp /copies/wal/%f %p'
++recovery_target_time = '$moment'
++recovery_target_action = 'pause'
+ C
+
++touch $side/recovery.signal
+ pg_ctl -D $side -l ~/side.log -w start || { tail -5 ~/side.log; exit 1; }

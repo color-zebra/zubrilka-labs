@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { CODE, print, TRACES } from "../outside/files.mjs";
 import { currentLesson, fixLineEnds, FOLDER, layOut } from "./folder.mjs";
 import { calm, door, forgetUndo, LAB, PROGRAMS, run, sql, Stop, until } from "./world.mjs";
@@ -31,12 +31,27 @@ export function demandLesson(lesson) {
 export async function begin(lesson, options) {
   await Promise.all(PROGRAMS.map((name) => door(name, "/stop")));
   try {
+    const config = await loadLesson(lesson);
     const kept = layOut(lesson, options);
-    await seed(await loadLesson(lesson));
+    await freshBase(config.fresh);
+    await seed(config);
+    await config.prepare?.();
     return kept;
   } finally {
     await Promise.all(PROGRAMS.map((name) => door(name, "/start")));
   }
+}
+
+/** Папка с данными и копии — с нуля. Без нужды не трогаем: это секунда. */
+async function freshBase(demanded) {
+  const wal = existsSync("/copies/wal") ? readdirSync("/copies/wal").length : 0;
+  if (!demanded && existsSync("/data/main/PG_VERSION") && !existsSync("/copies/snapshots") && wal < 200) return;
+  // Вторую базу ученик мог поднять рядом, у себя в терминале.
+  for (const side of readdirSync("/home/duty").filter((name) => existsSync(`/home/duty/${name}/postmaster.pid`))) await run("pg_ctl", ["-D", `/home/duty/${side}`, "-m", "immediate", "stop"]);
+  for (const name of readdirSync("/home/duty").filter((name) => existsSync(`/home/duty/${name}/PG_VERSION`))) rmSync(`/home/duty/${name}`, { recursive: true });
+  await door("base", "/kill");
+  for (const name of readdirSync("/data")) rmSync(`/data/${name}`, { recursive: true });
+  for (const name of readdirSync("/copies")) rmSync(`/copies/${name}`, { recursive: true });
 }
 
 async function seed({ seed: extra } = {}) {

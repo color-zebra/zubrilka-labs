@@ -1,0 +1,9 @@
+# Номера прежние. Апартамент, который успели заказать снова, не трогаем. Заданий кухне не создаём: эти заказы у неё уже есть.
+bring-back.sh
+--- Здесь не хватает переноса из old_orders в orders.
++insert into orders
++select * from old_orders old
++where not exists (
++  select 1 from orders
++  where orders.customer = old.customer and orders.room = old.room and orders.day = old.day
++);

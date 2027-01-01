@@ -1,5 +1,5 @@
 // Кухни отелей и гости: они не у нас. Гости понемногу открывают меню, кухни берут завтраки и помнят, что взяли.
-import { appendFileSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import { ask, serve } from "../healthy/lib/http.mjs";
@@ -39,6 +39,7 @@ http.createServer(async (request, response) => {
   if (request.url === "/blink") blinks = JSON.parse(text);
   if (request.url === "/slow") slow = JSON.parse(text);
   if (request.url === "/refuse") { refusing = JSON.parse(text); refused = new Set(); }
+  if (request.url === "/book") { breakfasts = JSON.parse(text); writeFileSync(BOOK, `${breakfasts.map((row) => JSON.stringify(row)).join("\n")}\n`); }
   if (request.url === "/forget") { breakfasts = []; rmSync(BOOK, { force: true }); }
   response.end(JSON.stringify(request.url === "/breakfasts" ? breakfasts : {}));
 }).listen(9999);

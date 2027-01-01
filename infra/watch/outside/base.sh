@@ -5,16 +5,23 @@ main=/data/main
 mkdir -p /copies/wal
 if [ ! -e /data/.made ]; then
   rm -rf $main
-  initdb -D $main -A trust -U duty --locale=C.UTF-8 >/dev/null
+  # Куски журнала — по мегабайту, а не по шестнадцать, как обычно: в лаборатории их много, а данных мало.
+  initdb -D $main -A trust -U duty --locale=C.UTF-8 --wal-segsize=1 >/dev/null
   cat >>$main/postgresql.conf <<C
 listen_addresses = '*'
 unix_socket_directories = '/tmp'
 shared_buffers = 32MB
-max_wal_size = 256MB
+max_wal_size = 64MB
+min_wal_size = 5MB
 wal_keep_size = 0
+# Каждая команда, которая меняет данные, попадает в журнал сервера. Время там — по поясу «Ключа», +03.
+log_statement = mod
 log_line_prefix = '%m '
-# Непрерывный журнал: каждый заполненный кусок уходит к копиям.
+log_timezone = 'Etc/GMT-3'
+log_checkpoints = off
+# Непрерывный журнал: каждый заполненный кусок уходит к копиям, а неполный — не позже чем через десять секунд.
 archive_mode = on
+archive_timeout = 10s
 archive_command = 'test ! -f /copies/wal/%f && cp %p /copies/wal/%f'
 C
   cat >>$main/pg_hba.conf <<C

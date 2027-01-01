@@ -43,7 +43,8 @@ function up() {
   me.stderr.on("data", (chunk) => {
     process.stderr.write(chunk);
     said = (said + chunk).slice(-4000);
-    if (main !== undefined) ship(name, chunk, "error");
+    // Postgres весь свой журнал пишет в поток ошибок.
+    ship(name, chunk, name === "base" ? "info" : "error");
   });
   me.on("error", (error) => { said = error.message; });
   me.on("close", () => {
@@ -93,6 +94,7 @@ http.createServer(async (request, response) => {
   const say = (body) => { response.setHeader("content-type", "application/json"); response.end(JSON.stringify(body)); };
   const body = await readBody(request);
   if (request.url === "/stop") { wanted = false; await down(name === "base" ? "SIGINT" : "SIGTERM"); return say({}); }
+  if (request.url === "/kill") { wanted = false; await down("SIGQUIT"); return say({}); } // внезапно, как при сбое питания
   if (request.url === "/start") { wanted = true; up(); return say({}); }
   if (request.url === "/faults") { faults = JSON.parse(body); return say({}); }
   say({ wanted, ready: child !== null && (await open(PORTS[name] ?? INSIDE)), loaded, restarts, falls, said: said || lastWords, lastWords });

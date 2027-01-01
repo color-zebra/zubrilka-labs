@@ -1,6 +1,6 @@
 // Команда лаборатории: lab <команда> [урок] [задание], в терминале дежурного.
 import { begin, checkTask, demandLesson, doctor, firstError, lessons, loadLesson, prepare, readSolution, settle } from "./check.mjs";
-import { currentLesson } from "./folder.mjs";
+import { currentLesson, startedAt } from "./folder.mjs";
 import { calm, door, logs, PROGRAMS, Stop } from "./world.mjs";
 
 const HELP = `Команды лаборатории:
@@ -9,7 +9,7 @@ const HELP = `Команды лаборатории:
   lab check 3-1        проверить все задания урока, lab check 3-1 2 — только второе
   lab solution 3-1 2   показать решение второго задания
   lab status           какой урок открыт и какие программы работают
-  lab log menu         последние строки журнала программы menu
+  lab log menu         последние строки журнала программы menu; lab log base delete — только те, где есть это слово
 
 Уроки: ${lessons.join(", ")}`;
 
@@ -26,6 +26,7 @@ function getTask({ tasks }, value) {
 async function start(lesson) {
   await doctor();
   const config = await loadLesson(lesson);
+  if (config.long) console.log(config.long);
   const kept = await begin(lesson);
   if (kept) console.log(`Прежние файлы лежат в ~/breakfast/${kept}.`);
   await settle();
@@ -68,12 +69,15 @@ async function status() {
   }
 }
 
-async function showLog(name) {
-  const known = [...PROGRAMS, "jaeger"];
+async function showLog(name, word = "") {
+  const known = [...PROGRAMS, "base", "jaeger"];
   if (!known.includes(name)) throw new Stop(`Чей журнал показать: ${known.join(", ")}? Например: lab log menu`);
-  const rows = (await logs(`{program="${name}"}`, Date.now() - 3_600_000)).sort((a, b) => a._time.localeCompare(b._time)).slice(-15);
-  if (rows.length === 0) console.log(`За последний час ${name} ничего не записала.`);
+  const rows = (await logs(`{program="${name}"}`, Math.max(startedAt(), Date.now() - 24 * 3_600_000))).sort((a, b) => a._time.localeCompare(b._time))
+    .filter((row) => JSON.stringify(row).toLowerCase().includes(word.toLowerCase())).slice(-15);
+  if (rows.length === 0) console.log(`С начала урока ${name} ничего${word && ` со словом «${word}»`} не записала.`);
   for (const { _time, _stream, _stream_id, _msg, program, level, stack, ...fields } of rows) {
+    // У базы своё время в каждой строке, с поясом.
+    if (name === "base") { console.log(_msg); continue; }
     const details = Object.entries(fields).map(([key, value]) => `${key}=${value}`).join(" ");
     console.log(`${_time.slice(11, 19)} ${level.padEnd(5)} ${_msg}${details && `  ${details}`}`);
   }
@@ -88,7 +92,7 @@ try {
   if (command === "start") await start(getLesson(first));
   else if (command === "check") ok = await check(getLesson(first), second);
   else if (command === "status") await status();
-  else if (command === "log") await showLog(first);
+  else if (command === "log") await showLog(first, second);
   else if (command === "solution") {
     const lesson = getLesson(first);
     console.log(readSolution(lesson, getTask(await loadLesson(lesson), second)));
