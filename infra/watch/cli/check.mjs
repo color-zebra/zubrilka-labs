@@ -87,12 +87,12 @@ export const firstError = (said) => said.split("\n").filter((line) => line.trim(
   .map((line) => `  ${line.replace("file:///home/duty/breakfast/", "").replace(/^\d{4}\/\d\d\/\d\d [\d:]+ /, "")}`).join("\n") || "  программа ничего не сказала";
 
 /** Перед проверкой. */
-export async function prepare(say = () => {}) {
+export async function prepare({ withoutBase } = {}, say = () => {}) {
   const fixed = fixLineEnds();
   if (fixed.length > 0) say(`Редактор сохранил файл с концами строк Windows, исправлено: ${fixed.join(", ")}.`);
   await calm({ guests: false });
   await settle();
-  if (!(await sql`select 1`.catch(() => null))) throw new Stop("База не отвечает. Запустите её: base start");
+  if (!withoutBase && !(await sql`select 1`.catch(() => null))) throw new Stop("База не отвечает. Запустите её: base start");
 }
 
 /** Одно задание: список замечаний, пустой — верно. */

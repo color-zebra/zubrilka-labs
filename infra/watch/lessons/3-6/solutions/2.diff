@@ -1,0 +1,32 @@
+# Копию разворачивают по-настоящему, в стороне, и сверяют с живой базой. Последней записи мало: прежние тоже могли пропасть.
+check-backup.sh
+-if [ -e "$copy/snapshot/PG_VERSION" ]; then
+-  echo "Копия на месте"
+-else
+-  echo "Копии нет"
+-  exit 1
+-fi
++set -e
++side=/tmp/check-backup
++trap 'pg_ctl -D $side -m immediate stop >/dev/null 2>&1; rm -rf $side' EXIT
++rm -rf $side
++cp -a "$copy/snapshot" $side
++cat >>$side/postgresql.conf <<C
++port = 5434
++listen_addresses = 'localhost'
++archive_mode = off
++hot_standby = off
++restore_command = 'cp $copy/wal/%f %p'
++C
++touch $side/recovery.signal
++pg_ctl -D $side -l /tmp/check-backup.log start >/dev/null
++# База проигрывает журнал и, пока не закончит, никого не пускает.
++timeout 60 bash -c "until pg_isready -q -h localhost -p 5434; do sleep 0.2; done"
++
++# Заказов старше минуты в копии должно быть столько же, сколько в живой базе.
++moment=$(date -Iseconds -d '1 minute ago')
++count="select count(*) from orders where made_at < '$moment'"
++copied=$(psql -h localhost -p 5434 -XAtc "$count")
++live=$(psql -XAtc "$count")
++echo "Заказов в копии $copied, в живой базе $live"
++[ "$copied" = "$live" ]

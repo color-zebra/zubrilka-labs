@@ -1,0 +1,14 @@
+# Вместо ночного файла — снимок и журнал поверх него. Времени не указываем: нужно всё, что успело уехать.
+# В журнале не хватало куска, он лежал в /copies/late. Поэтому сначала возвращаем его на место.
+recover.sh
+-# Ночной файл: данные строка за строкой, как их выгрузила pg_dump в четыре утра.
+-initdb -D /data/main -A trust -U duty --locale=C.UTF-8 --wal-segsize=1 >/dev/null
+-cp /copies/nightly/postgresql.conf /copies/nightly/pg_hba.conf /data/main/
+-base start
+-createdb breakfast
+-psql -q -v ON_ERROR_STOP=1 -f /copies/nightly/breakfast.sql >/dev/null
++cp -n /copies/late/* /copies/wal/
++cp -a /copies/snapshots/$(ls /copies/snapshots | tail -1) /data/main
++echo "restore_command = 'cp /copies/wal/%f %p'" >>/data/main/postgresql.conf
++touch /data/main/recovery.signal
++base start

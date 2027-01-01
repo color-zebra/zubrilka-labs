@@ -1,5 +1,5 @@
 // Папка ~/breakfast: она же папка breakfast на компьютере ученика.
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { FOLDER, list, print } from "../outside/files.mjs";
 import { LAB } from "./world.mjs";
 
@@ -25,6 +25,7 @@ export function layOut(lesson, { keep = true } = {}) {
   }
   cpSync(`${LAB}/healthy`, FOLDER, { recursive: true });
   if (existsSync(`${LAB}/lessons/${lesson}/files`)) cpSync(`${LAB}/lessons/${lesson}/files`, FOLDER, { recursive: true, force: true });
+  list().filter((file) => file.endsWith(".sh")).forEach((file) => chmodSync(`${FOLDER}/${file}`, 0o755));
   writeFileSync(MARK, JSON.stringify({ lesson, print: everything(), at: Date.now() }));
   return kept;
 }

@@ -20,6 +20,8 @@ services:
     build: { context: ., dockerfile: image/Dockerfile }
     hostname: duty
     working_dir: /home/duty/breakfast
+    # «Ключ» живёт по поясу +03.
+    environment: { PGHOST: base, PGDATABASE: breakfast, PGUSER: duty, TZ: Etc/GMT-3 }
     command: [sleep, infinity]
     volumes:
       - .:/usr/lib/lab:ro

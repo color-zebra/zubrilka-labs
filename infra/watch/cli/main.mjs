@@ -39,7 +39,7 @@ async function check(lesson, taskArg) {
   const config = await loadLesson(lesson);
   demandLesson(lesson);
   const numbers = taskArg ? [getTask(config, taskArg)] : config.tasks.map((_, index) => index + 1);
-  await prepare(console.log);
+  await prepare(config, console.log);
   let solved = 0;
   for (const number of numbers) {
     const task = config.tasks[number - 1];
@@ -79,7 +79,7 @@ async function showLog(name, word = "") {
     // У базы своё время в каждой строке, с поясом.
     if (name === "base") { console.log(_msg); continue; }
     const details = Object.entries(fields).map(([key, value]) => `${key}=${value}`).join(" ");
-    console.log(`${_time.slice(11, 19)} ${level.padEnd(5)} ${_msg}${details && `  ${details}`}`);
+    console.log(`${new Date(_time).toLocaleTimeString("ru")} ${level.padEnd(5)} ${_msg}${details && `  ${details}`}`);
   }
 }
 

@@ -10,8 +10,8 @@ import { run, Stop } from "./world.mjs";
 async function play(answer) {
   edit(answer.edit ?? "");
   if (!answer.run) return;
-  const { code, err } = await run("bash", ["-c", answer.run], { cwd: FOLDER });
-  if (code !== 0) throw new Error(`Команда ответа не выполнилась: ${err}`);
+  const { code, out, err } = await run("bash", ["-c", answer.run], { cwd: FOLDER });
+  if (code !== 0) throw new Error(`Команда ответа не выполнилась: ${out}\n${err}`);
 }
 
 export async function selftest(only, onlyTask, times) {
@@ -35,7 +35,7 @@ export async function selftest(only, onlyTask, times) {
     };
     const probe = async (task) => {
       try {
-        await prepare();
+        await prepare(config);
         return await checkTask(task);
       } catch (error) {
         return error instanceof Stop ? [`  ${error.message}`] : [`  Проверка сломалась: ${error.stack}`];

@@ -21,7 +21,7 @@ export async function until(check, ms = 5000, step = 150) {
   }
 }
 export const run = async (command, args, options = {}) => promisify(execFile)(command, args, { maxBuffer: 1e8, ...options })
-  .then(({ stdout, stderr }) => ({ code: 0, out: stdout, err: stderr }), (error) => ({ code: error.code ?? 1, out: error.stdout ?? "", err: error.stderr || error.message }));
+  .then(({ stdout, stderr }) => ({ code: 0, out: stdout, err: stderr }), (error) => ({ code: error.code ?? 1, out: error.stdout ?? "", err: error.stderr || (typeof error.code === "number" ? "" : error.message) }));
 
 /** Гость открывает страницу. Статус 0 — не открылась совсем. trace — номер трассы, по которому запрос потом найдут в Jaeger. */
 export async function visit(path, { body, wait = 8000 } = {}) {
