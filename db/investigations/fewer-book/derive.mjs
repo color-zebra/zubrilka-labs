@@ -29,6 +29,6 @@ export default ({ read }) => {
     marked: { rows: get("marked").map((r) => [week[r.week], formatCount(r.robots), formatCount(r.bookings)]) },
     guest: { lines: read("guest.txt") },
     server: { lines: `${read("server.txt").trimEnd()}\n\n${read("ahead.txt").trimEnd()}` },
-    shown: { rows: get("shown").map((r) => [week[r.week], ...[r.viewers, r.shown, r.bookers].map(formatCount), formatPercent(r.percent, 1)]) },
+    shown: { rows: get("shown").map((r) => [week[r.week], ...[r.viewers, r.shown, r.bookers].map(formatCount), formatPercent(r.percent, 1).replace(/\s?%/, "")]) },
   };
 };
