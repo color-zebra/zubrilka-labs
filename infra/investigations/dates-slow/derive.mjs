@@ -36,7 +36,7 @@ export default ({ read }) => {
     pods: { lines: command(read("pods.txt")) },
     top: { lines: command(read("top.txt")) },
     service: { lines: command(read("service.txt")) },
-    base: { lines: command(read("base.txt")) },
+    base: { lines: command(read("base.txt")).replace(/^(\$ psql -c )(.*)$/m, '$1"$2"') },
     nodes: { lines: command(read("top-nodes.txt")) },
     "by-copy": { rows: order.map(({ name, age }) => [short(name), age, number(served(name))]) },
     "by-hand": { lines: command(read("by-hand.txt")) },
