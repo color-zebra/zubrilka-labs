@@ -4,9 +4,30 @@ import { describe, getJson, kubectl, sleep, step, until, visit } from "../../cli
 
 const wanted = async (app) => (await getJson(["deployment", app, "-n", "tours"])).spec.replicas;
 const readyOf = async (app) => (await copies(app)).filter(({ ready }) => ready).length;
+/** Ждём, пока готовых копий станет need. Число пишем при каждой перемене. */
+const told = {};
+async function growth(app, need, limit) {
+  return until(async () => {
+    const now = await readyOf(app);
+    if (now !== told[app]) step(`  копий ${app}: ${now}`);
+    told[app] = now;
+    return now >= need;
+  }, limit, 1000);
+}
 const failed = (answers) => answers.filter(({ status }) => status !== 200);
 const scalingOf = async (app) => (await getJson(["hpa", "-n", "tours"])).items.find(({ spec }) => spec.scaleTargetRef.name === app);
 const share = (answers) => Math.round((failed(answers).length / Math.max(1, answers.length)) * 100);
+/** Шесть секунд потока почти без ошибок. Не вышло — ждём ещё: после роста копий очередь рассасывается не сразу. */
+async function calm(all, tries) {
+  let part = [];
+  for (let i = 0; i < tries; i += 1) {
+    const from = all.length;
+    await sleep(6000);
+    part = all.slice(from);
+    if (share(part) <= 2) break;
+  }
+  return part;
+}
 /** Соединений у базы 60, десять из них нужны бухгалтерии. */
 const FOR_API = 50;
 
@@ -24,7 +45,7 @@ export default {
         let last = [];
         const answers = await crowd(FLOWS.price, 100, async (all) => {
           step("Гости идут. Жду, пока копий price станет хотя бы четыре…");
-          grown = await until(async () => (await readyOf("price")) >= 4, 75_000, 1000);
+          grown = await growth("price", 4, 75_000);
           if (grown === null) return;
           step("Копий хватает. Жду, пока прекратятся ошибки…");
           // Четыре копии справляются впритык, остальные ещё подходят. Ждём не срок, а шесть секунд подряд без ошибок.
@@ -112,9 +133,9 @@ manifests/scaling.yaml
         let least = Infinity;
         const answers = await crowd(FLOWS.price, 100, async () => {
           step("Вечер, гости идут. Жду, пока копий price прибавится…");
-          if ((await until(async () => (await readyOf("price")) >= 4, 100_000, 1000)) === null) return;
+          if ((await growth("price", 4, 100_000)) === null) return;
           // Обычно приходит и пятая. С заявкой побольше хватает четырёх, и это тоже верно.
-          await until(async () => (await readyOf("price")) >= 5, 30_000, 1000);
+          await growth("price", 5, 30_000);
           await sleep(3000);
           evening = await wanted("price");
           step("Запускаю deploy.sh посреди вечера и слежу за числом копий…");
@@ -154,11 +175,15 @@ manifests/scaling.yaml
         await base("forget");
         let last = [];
         let during = [];
+        let most = 0;
+        const connections = Number((await kubectl(["exec", "-n", "tours", "deploy/api", "--", "printenv", "BASE_CONNECTIONS"])).out) || 5;
         await crowd(FLOWS.api, 110, async (all) => {
           step("Гости идут. Жду, пока копий api станет столько, сколько разрешает потолок…");
-          await sleep(45_000);
-          await until(async () => (await readyOf("api")) >= 5, 30_000, 1000);
-          await sleep(3000);
+          // Дошли до потолка — дальше расти некуда. Не дошли за 45 секунд — сколько займут остальные, посчитаем ниже.
+          await growth("api", (await scalingOf("api"))?.spec.maxReplicas ?? Infinity, 45_000);
+          await growth("api", 5, 30_000);
+          await calm(all, 3);
+          most = await wanted("api");
           step("Заменяю копии api, гости не уходят…");
           const before = all.length;
           await kubectl(["rollout", "restart", "deployment", "api"]);
@@ -166,16 +191,19 @@ manifests/scaling.yaml
           await sleep(3000);
           during = all.slice(before);
           await sleep(2000);
-          const from = all.length;
-          await sleep(6000);
-          last = all.slice(from);
+          last = await calm(all, 3);
+          most = Math.max(most, await wanted("api"));
         });
         const { refused, peak } = await base("state");
         const count = await readyOf("api");
+        const top = (await scalingOf("api"))?.spec.maxReplicas ?? most;
         if (refused > 0) return `Рабочих копий api — ${count}, а на время замены их ещё больше. Соединений не хватило, и база отказала ${refused} раз: «соединений больше нет».`;
-        if (peak > FOR_API) return `База никому не отказала, но во время замены копий программы заняли ${peak} соединений из 60. Бухгалтерии нужно десять, и столько уже не осталось.`;
+        if (peak > FOR_API) return `База никому не отказала, но во время замены копий программы заняли ${peak} соединений из 60: рабочих копий ${most}, а вместе с уходящими и новыми их было ${Math.round(peak / connections)}. Бухгалтерии нужно десять, и столько уже не осталось.`;
         if (share(during) > 10 && count >= 5) return `Соединений хватило. Но пока копии api заменяли, ошибку увидели ${share(during)} % гостей: работать было почти некому.`;
         if (share(last) > 3) return `Соединений хватило. Но копий api ${count}, и они не справляются: ошибку видят ${share(last)} % гостей.`;
+        // Сегодня копий хватило меньше потолка. Завтра гостей придёт больше, и копии дойдут до него.
+        const full = peak + Math.max(0, top - most) * connections;
+        if (full > FOR_API) return `Сегодня хватило ${most} копий api, и соединений им достало. Но потолок — ${top}. Придёт гостей побольше, копии дойдут до него и на замене займут ${full} соединений, а можно ${FOR_API}.`;
         return null;
       },
       wrong: [
@@ -202,6 +230,19 @@ manifests/api.yaml
         { name: "потолок подняли", edit: `manifests/scaling.yaml
 -  maxReplicas: 20
 +  maxReplicas: 40` },
+        { name: "потолок прежний, а копий меньше только из-за заявки", edit: `manifests/api.yaml
+-              cpu: 50m
++              cpu: 100m
+
+manifests/api.yaml
+   name: api
+ spec:
++  strategy:
++    rollingUpdate:
++      maxSurge: 0
++      maxUnavailable: 1
+   selector:
+     matchLabels:` },
         { name: "соединений на копию стало больше", edit: `manifests/api.yaml
 -              value: "5"
 +              value: "10"` },
@@ -210,6 +251,19 @@ manifests/api.yaml
         { name: "семь копий, замена по одной", edit: `manifests/scaling.yaml
 -  maxReplicas: 20
 +  maxReplicas: 7
+
+manifests/api.yaml
+   name: api
+ spec:
++  strategy:
++    rollingUpdate:
++      maxSurge: 0
++      maxUnavailable: 1
+   selector:
+     matchLabels:` },
+        { name: "пять копий: гости ждут дольше, но ответ получают", edit: `manifests/scaling.yaml
+-  maxReplicas: 20
++  maxReplicas: 5
 
 manifests/api.yaml
    name: api
