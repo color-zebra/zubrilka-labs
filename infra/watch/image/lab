@@ -1,0 +1,2 @@
+#!/bin/bash
+exec as-duty node /usr/lib/lab/cli/main.mjs "$@"

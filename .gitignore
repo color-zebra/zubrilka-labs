@@ -4,3 +4,7 @@ db/workspace/*
 infra/.env
 # Своя сеть для урока 4-4, если 203.0.113.x занята
 server/.env
+# Папка ученика и настройки лаборатории «Мониторинг и бэкапы»
+infra/watch/breakfast/*
+!infra/watch/breakfast/.gitkeep
+infra/watch/.env

@@ -1,0 +1,7 @@
+# Кухня закрыта — пустое меню нормально. Кухня работает, а выбрать нечего — плохо, хотя код ответа 200.
+shop.mjs
+-  return { html: menuPage(json, query) };
++  return { html: menuPage(json, query), empty: json.open && json.dishes.length === 0 };
+
+-const isBad = ({ status = 200 }) => status >= 500;
++const isBad = ({ status = 200, empty }) => status >= 500 || empty;

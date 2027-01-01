@@ -1,0 +1,3 @@
+#!/bin/bash
+# Остановить и запустить живую базу: base stop, base start, base status.
+exec as-duty node /usr/lib/lab/cli/base.mjs "$@"

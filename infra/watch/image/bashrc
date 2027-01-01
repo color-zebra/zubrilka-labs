@@ -1,0 +1,4 @@
+# «docker compose exec duty bash» открывает терминал от root: дальше работает дежурный.
+if [ "$(id -u)" = 0 ]; then exec as-duty bash; fi
+PS1='\[\e[36m\]duty\[\e[0m\]:\w\$ '
+alias ls='ls --color=auto'

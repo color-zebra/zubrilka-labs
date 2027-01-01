@@ -1,0 +1,10 @@
+shop.mjs
+-  labelNames: ["page", "result"],
++  labelNames: ["page", "customer", "result"],
+
+-  after({ page }, answer) {
+-    requests.inc({ page, result: isBad(answer) ? "bad" : "good" });
++  after({ page, params }, answer) {
++    // Адрес набирает кто угодно. Незнакомое имя в метку не пишем, иначе каждая опечатка заведёт новый ряд.
++    const customer = answer.status === 404 ? "unknown" : params.customer;
++    requests.inc({ page, customer, result: isBad(answer) ? "bad" : "good" });

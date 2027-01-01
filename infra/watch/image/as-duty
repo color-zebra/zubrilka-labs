@@ -1,0 +1,14 @@
+#!/bin/bash
+# Запускает команду от имени дежурного. Postgres не работает от root, а файлы в папке ученика должны принадлежать ему:
+# на Linux дежурный получает тот же номер, что у хозяина папки. На Windows и Mac хозяин там условный, номер остаётся прежним.
+if [ "$(id -u)" = 0 ]; then
+  owner=$(stat -c %u /home/duty/breakfast 2>/dev/null || echo 0)
+  if [ "$owner" != 0 ] && [ "$owner" != "$(id -u duty)" ]; then usermod -o -u "$owner" duty 2>/dev/null; fi
+  for place in /home/duty /data /copies; do
+    if [ -d "$place" ] && [ "$(stat -c %u "$place")" != "$(id -u duty)" ]; then
+      find "$place" -xdev -path /home/duty/breakfast -prune -o -exec chown -h duty:duty {} + 2>/dev/null
+    fi
+  done
+  exec setpriv --reuid="$(id -u duty)" --regid="$(id -g duty)" --init-groups "$@"
+fi
+exec "$@"

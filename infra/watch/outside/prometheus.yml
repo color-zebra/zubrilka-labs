@@ -1,0 +1,12 @@
+# Раз в секунду, а не раз в 15 секунд, как обычно: в уроке ждать нечего.
+global: { scrape_interval: 1s, scrape_timeout: 1s, evaluation_interval: 1s }
+rule_files: [/breakfast/rules*.yml]
+scrape_configs:
+  - job_name: shop
+    static_configs: [{ targets: [shop:8080] }]
+  - job_name: menu
+    static_configs: [{ targets: [menu:8080] }]
+  - job_name: orders
+    static_configs: [{ targets: [orders:8080] }]
+  - job_name: courier
+    static_configs: [{ targets: [courier:8080] }]

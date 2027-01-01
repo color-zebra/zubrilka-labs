@@ -1,0 +1,91 @@
+name: zubrilka-watch
+
+# duty — терминал дежурного: в нём вы и работаете. shop, menu, orders, courier — программы «Завтраков», base — их база.
+# kitchen — кухни отелей и гости: они не у нас. Остальные трое собирают метрики, трассы и журналы.
+x-program: &program
+  image: ${COMPOSE_PROJECT_NAME}-lab
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 5s
+  environment: { PGHOST: base, PGDATABASE: breakfast, PGUSER: duty, NODE_OPTIONS: --max-semi-space-size=1 }
+  volumes:
+    - .:/usr/lib/lab:ro
+    # Единственная общая папка с вашим компьютером: файлы «Завтраков», которые вы правите.
+    - ./breakfast:/home/duty/breakfast:ro
+
+services:
+  duty:
+    <<: *program
+    # Образ собирается один раз, остальные берут готовый.
+    build: { context: ., dockerfile: image/Dockerfile }
+    hostname: duty
+    working_dir: /home/duty/breakfast
+    command: [sleep, infinity]
+    volumes:
+      - .:/usr/lib/lab:ro
+      - ./breakfast:/home/duty/breakfast
+      - data:/data
+      - copies:/copies
+
+  shop:
+    <<: *program
+    command: [node, /usr/lib/lab/outside/keeper.mjs, shop]
+    ports: ["127.0.0.1:${SHOP_PORT:-54820}:8080"]
+  menu:
+    <<: *program
+    command: [node, /usr/lib/lab/outside/keeper.mjs, menu]
+  orders:
+    <<: *program
+    command: [node, /usr/lib/lab/outside/keeper.mjs, orders]
+  courier:
+    <<: *program
+    command: [node, /usr/lib/lab/outside/keeper.mjs, courier]
+
+  base:
+    <<: *program
+    command: [node, /usr/lib/lab/outside/keeper.mjs, base]
+    # Базе на аккуратную остановку нужно больше времени, чем программам.
+    stop_grace_period: 20s
+    volumes:
+      - .:/usr/lib/lab:ro
+      - ./breakfast:/home/duty/breakfast:ro
+      - data:/data
+      - copies:/copies
+
+  kitchen:
+    <<: *program
+    command: [node, /usr/lib/lab/outside/kitchen.mjs]
+
+  prometheus:
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    restart: unless-stopped
+    command:
+      - --config.file=/usr/lib/lab/outside/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      # Правила тревог лежат в вашей папке. Сохранили файл — Prometheus перечитывает его сам.
+      - --enable-feature=auto-reload-config
+      - --config.auto-reload-interval=1s
+    volumes:
+      - ./outside/prometheus.yml:/usr/lib/lab/outside/prometheus.yml:ro
+      - ./breakfast:/breakfast:ro
+      - metrics:/prometheus
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-54821}:9090"]
+
+  jaeger:
+    <<: *program
+    command: [node, /usr/lib/lab/outside/keeper.mjs, jaeger]
+    ports: ["127.0.0.1:${JAEGER_PORT:-54822}:16686"]
+
+  vlogs:
+    image: victoriametrics/victoria-logs:v1.57.0@sha256:371f181146fcf9c3797f9f0a5dbbde2acf202def80529c455b8e889875ab6e3a
+    restart: unless-stopped
+    command: [-storageDataPath=/logs, -retentionPeriod=7d, -loggerLevel=WARN]
+    volumes: ["logs:/logs"]
+    ports: ["127.0.0.1:${LOGS_PORT:-54823}:9428"]
+
+volumes:
+  data:
+  copies:
+  metrics:
+  logs:

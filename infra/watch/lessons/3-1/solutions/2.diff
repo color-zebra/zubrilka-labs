@@ -1,0 +1,14 @@
+# Одно испорченное блюдо не должно отнимать у гостя остальные. Но и молчать о нём нельзя.
+menu.mjs
+ import { serve } from "./lib/http.mjs";
++import { log } from "./lib/log.mjs";
+
+-  const dishes = rows.map(({ id, name, price }) => ({ id, name, price: `${price.toLocaleString("ru")} ₸` }));
++  const dishes = [];
++  for (const { id, name, price } of rows) {
++    if (price === null) {
++      log.error("у блюда нет цены, в меню оно не попало", { customer: customer.id, dish: id });
++      continue;
++    }
++    dishes.push({ id, name, price: `${price.toLocaleString("ru")} ₸` });
++  }
