@@ -122,6 +122,7 @@ export default {
     },
     {
       run: "./beside.sh",
+      tried: "./beside.sh",
       note: "Смотрю, что в базе на порту 5433 и цела ли живая…",
       async probe() {
         const truth = demandTruth();

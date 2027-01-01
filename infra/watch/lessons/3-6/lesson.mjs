@@ -59,7 +59,12 @@ const alive = () => sql`select pg_is_in_recovery() as waiting`.then(([row]) => r
 const ready = (ms = 6000) => until(async () => (await alive())?.waiting === false, ms, 200);
 /** Последняя настоящая ошибка сервера: «ещё запускаюсь» отвечают каждому, это не она. */
 const fatal = (text) => [...(text ?? "").matchAll(/(?:FATAL|PANIC): +(.*)/g)].map(([, line]) => line).filter((line) => !/starting up|not yet accepting|not accepting|shutting down/.test(line)).at(-1);
-const NO_BASE = "Живой базы нет, проверять не на чем. Сначала задание 1.";
+/** Заданиям 2 и 3 нужна живая база, поднятая из снимка: null или замечание. */
+async function notReady() {
+  if (!(await ready())) return "Живой базы нет, проверять не на чем. Сначала задание 1.";
+  const [{ last }] = await sql`select max(id) as last from orders`.catch(() => [{}]);
+  return last > demandTruth().before ? null : "Живая база работает, но сегодняшних заказов в ней нет. Сначала задание 1.";
+}
 const script = (name, args = [], timeout = 60_000) => run("bash", [`./${name}`, ...args], { cwd: FOLDER, timeout });
 const lines = (text, count = 4) => text.trim().split("\n").slice(-count).map((line) => `    ${line}`).join("\n");
 
@@ -102,6 +107,38 @@ const BIG = `-# Большие файлы не берём: это журнал, 
 -cd $draft
 -find . \\( -type d -o -size -2000k \\) -print0 | tar -cf - --no-recursion --null -T - | tar -xf - -C $new`;
 
+async function tryBackups() {
+  const QUERY = "select count(*) || ' ' || max(id) from orders";
+  const inLive = async () => { const [{ count, max }] = await sql`select count(*), max(id) from orders`; return `${count} ${max}`; };
+  if (!(await order("gavan")).number) return "Завтрак не заказать, проверять копирование не на чем. Посмотрите lab status.";
+  const before = new Set(list(SNAPSHOTS));
+  const first = await script("backup.sh");
+  if (first.code !== 0) return `backup.sh остановился с ошибкой, код ${first.code}:\n${lines(`${first.out}\n${first.err}`)}`;
+  const newest = list(SNAPSHOTS).at(-1);
+  if (!newest || before.has(newest)) return `backup.sh закончил с кодом 0, а нового снимка в ${SNAPSHOTS} нет.`;
+  await order("topol");
+  await shipWal();
+  const wanted = await inLive();
+  const copy = await tryCopy(`${SNAPSHOTS}/${newest}`, QUERY);
+  if (!copy.up) return `backup.sh сказал, что всё хорошо, код 0. Мы попробовали поднять базу из его снимка ${newest}, и она не запустилась: ${copy.error}.`;
+  if (copy.answer === null) return `backup.sh сказал, что всё хорошо, код 0. База из его снимка ${newest} поднялась, а таблицу заказов не прочесть: ${copy.error}.`;
+  if (copy.answer !== wanted) return `База из нового снимка поднялась, но заказов в ней ${copy.answer.split(" ")[0]}, а в живой — ${wanted.split(" ")[0]}.`;
+
+  // Ночью база на минуту перестала отвечать.
+  await sleep(1100); // имя снимка — время с точностью до секунды
+  await door("base", "/stop");
+  let second;
+  try { second = await script("backup.sh"); } finally {
+    await door("base", "/start");
+    await ready(15_000);
+  }
+  const left = list(SNAPSHOTS);
+  if (left.length === 0) return `Снимок получается верный. Но мы остановили базу и запустили backup.sh ещё раз: нового снимка нет, а старый он уже стёр. Копий не осталось ни одной${second.code === 0 ? ", а код всё равно 0" : ""}.`;
+  if (second.code === 0) return "Снимок получается верный. Но мы остановили базу и запустили backup.sh ещё раз. Снять было нечего, а он закончил с кодом 0. Утром все будут думать, что копия есть.";
+  if (!readdirSync(`${SNAPSHOTS}/${left.at(-1)}`).includes("PG_VERSION")) return `Базу остановили, backup.sh честно сообщил об ошибке, но оставил после себя пустой снимок ${left.at(-1)}. Он самый свежий, и восстанавливать возьмут его.`;
+  return null;
+}
+
 export default {
   title: "Бэкап с нуля и его проверка",
   ready: "Папки с данными /data/main больше нет. Копии: ls -R /copies | head -60. Засеките время.",
@@ -113,6 +150,7 @@ export default {
   tasks: [
     {
       run: "./recover.sh",
+      tried: "./recover.sh",
       async probe() {
         const { before, safe, archived } = demandTruth();
         await ready();
@@ -139,7 +177,7 @@ export default {
         { name: "развернули ночной файл", why: /к четырём утра/, run: "./recover.sh" },
         { name: "снимок без журнала", why: /к четырём утра/, edit: `recover.sh\n${NIGHTLY}\n${SNAPSHOT}\n+base start`, run: "./recover.sh" },
         { name: "дыру в журнале не заметили", why: /на полдороге/, edit: `recover.sh\n${NIGHTLY}\n${SNAPSHOT}\n${RESTORE}\n+base start`, run: "./recover.sh" },
-        { name: "указали минуту аварии", why: /before configured recovery target/, edit: `recover.sh\n${NIGHTLY}\n+cp -n /copies/late/* /copies/wal/\n${SNAPSHOT}\n${RESTORE}\n+echo "recovery_target_time = '$(date -Iseconds)'" >>/data/main/postgresql.conf\n+base start`, run: "./recover.sh || true" },
+        { name: "указали минуту аварии", why: /before configured recovery target/, edit: `recover.sh\n${NIGHTLY}\n+cp -n /copies/late/* /copies/wal/\n${SNAPSHOT}\n${RESTORE}\n+echo "recovery_target_time = '$(date -Iseconds)'" >>/data/main/postgresql.conf\n+base start`, run: "sleep 1.1; ./recover.sh || true" },
       ],
       right: [
         { name: "вторая попытка после дыры", edit: `recover.sh\n${NIGHTLY}\n${SNAPSHOT}\n${RESTORE}\n+base start`, run: "./recover.sh && cp /copies/late/* /copies/wal/ && ./recover.sh" },
@@ -149,7 +187,8 @@ export default {
     {
       note: "Готовлю пять копий: одну хорошую и четыре плохих. Проверяю их вашим скриптом…",
       async probe() {
-        if (!(await ready())) return NO_BASE;
+        const problem = await notReady();
+        if (problem) return problem;
         const ROOT = "/tmp/lab-copies";
         rmSync(ROOT, { recursive: true, force: true });
         // Прежние заказы отодвигаем на час назад, чтобы порядок по времени сохранился.
@@ -209,36 +248,18 @@ export default {
     {
       note: "Запускаю backup.sh и поднимаю базу из того, что он снял. Потом останавливаю живую и запускаю его ещё раз…",
       async probe() {
-        if (!(await ready())) return NO_BASE;
-        const QUERY = "select count(*) || ' ' || max(id) from orders";
-        const inLive = async () => { const [{ count, max }] = await sql`select count(*), max(id) from orders`; return `${count} ${max}`; };
-        if (!(await order("gavan")).number) return "Завтрак не заказать, проверять копирование не на чем. Посмотрите lab status.";
-        const before = new Set(list(SNAPSHOTS));
-        const first = await script("backup.sh");
-        if (first.code !== 0) return `backup.sh остановился с ошибкой, код ${first.code}:\n${lines(`${first.out}\n${first.err}`)}`;
-        const newest = list(SNAPSHOTS).at(-1);
-        if (!newest || before.has(newest)) return `backup.sh закончил с кодом 0, а нового снимка в ${SNAPSHOTS} нет.`;
-        await order("topol");
-        await shipWal();
-        const wanted = await inLive();
-        const copy = await tryCopy(`${SNAPSHOTS}/${newest}`, QUERY);
-        if (!copy.up) return `backup.sh сказал, что всё хорошо, код 0. Мы попробовали поднять базу из его снимка ${newest}, и она не запустилась: ${copy.error}.`;
-        if (copy.answer === null) return `backup.sh сказал, что всё хорошо, код 0. База из его снимка ${newest} поднялась, а таблицу заказов не прочесть: ${copy.error}.`;
-        if (copy.answer !== wanted) return `База из нового снимка поднялась, но заказов в ней ${copy.answer.split(" ")[0]}, а в живой — ${wanted.split(" ")[0]}.`;
-
-        // Ночью база на минуту перестала отвечать.
-        await sleep(1100); // имя снимка — время с точностью до секунды
-        await door("base", "/stop");
-        let second;
-        try { second = await script("backup.sh"); } finally {
-          await door("base", "/start");
-          await ready(15_000);
+        const problem = await notReady();
+        if (problem) return problem;
+        // backup.sh стирает старые снимки, а они могут ещё понадобиться ученику для задания 1. После проверки всё вернётся.
+        const KEPT = "/data/.lab-snapshots";
+        const replace = (to, from) => run("bash", ["-c", `rm -rf ${to} && cp -a ${from} ${to}`]); // cp -a: базе важны права на папку
+        await replace(KEPT, SNAPSHOTS);
+        try {
+          return await tryBackups();
+        } finally {
+          await replace(SNAPSHOTS, KEPT);
+          rmSync(KEPT, { recursive: true, force: true });
         }
-        const left = list(SNAPSHOTS);
-        if (left.length === 0) return `Снимок получается верный. Но мы остановили базу и запустили backup.sh ещё раз: нового снимка нет, а старый он уже стёр. Копий не осталось ни одной${second.code === 0 ? ", а код всё равно 0" : ""}.`;
-        if (second.code === 0) return "Снимок получается верный. Но мы остановили базу и запустили backup.sh ещё раз. Снять было нечего, а он закончил с кодом 0. Утром все будут думать, что копия есть.";
-        if (!readdirSync(`${SNAPSHOTS}/${left.at(-1)}`).includes("PG_VERSION")) return `Базу остановили, backup.sh честно сообщил об ошибке, но оставил после себя пустой снимок ${left.at(-1)}. Он самый свежий, и восстанавливать возьмут его.`;
-        return null;
       },
       wrong: [
         { name: "добавили set -e, большие файлы пропускают по-прежнему", why: /а в живой — 300/, edit: "backup.sh\n+set -e\n snapshots=/copies/snapshots" },

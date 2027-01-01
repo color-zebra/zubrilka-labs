@@ -17,7 +17,7 @@ export const startedAt = () => readMark().at ?? 0;
 export function layOut(lesson, { keep = true } = {}) {
   const { lesson: was, print: before } = readMark();
   const now = ours();
-  const kept = keep && now.length > 0 && everything() !== before ? `old/${was ?? "files"}-${new Date().toISOString().slice(5, 19).replace(/[T:]/g, "-")}` : null;
+  const kept = keep && now.length > 0 && everything() !== before ? `old/${was ?? "files"}-${new Date().toLocaleString("sv").slice(5).replace(/[ :]/g, "-")}` : null;
   if (kept) mkdirSync(`${FOLDER}/${kept}`, { recursive: true });
   for (const name of now) {
     if (kept) renameSync(`${FOLDER}/${name}`, `${FOLDER}/${kept}/${name}`);

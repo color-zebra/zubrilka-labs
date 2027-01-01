@@ -24,6 +24,16 @@ const taken = async (number) => (await breakfasts()).filter((row) => row.order =
 const arrived = (numbers, ms = 6000) => until(async () => { const list = await breakfasts(); return numbers.every((number) => list.some((row) => row.order === number)); }, ms);
 const list = (numbers) => numbers.slice(0, 6).join(", ") + (numbers.length > 6 ? ` и ещё ${numbers.length - 6}` : "");
 
+/** Свои заказы проверка за собой убирает: иначе с каждым запуском отложенных становится больше, и ученик не поймёт, чьи они. */
+const tidy = (probe) => async () => {
+  const [{ last }] = await sql`select max(id) as last from orders`;
+  try {
+    return await probe();
+  } finally {
+    await sql`delete from orders where id > ${last}`;
+  }
+};
+
 /** Записанное до урока никуда не делось. */
 async function untouched() {
   const rows = await sql`select orders.id, jobs.id as job, done_at, failed_at from orders left join jobs on order_id = orders.id where orders.id <= ${TODAY.length}`;
@@ -42,7 +52,7 @@ export default {
   tasks: [
     {
       note: "Заказываю завтраки у всех трёх отелей…",
-      async probe() {
+      probe: tidy(async () => {
         const orders = [["gavan", { room: "210" }], ["topol", { room: "15", wish: "без соли" }], ["mayak", { room: "4", wish: "" }], ["gavan", { room: "330", wish: "кофе в термосе" }], ["topol", { room: "22" }]];
         const made = [];
         for (const [customer, fields] of orders) made.push({ ...(await order(customer, fields)), ...fields });
@@ -60,7 +70,7 @@ export default {
           if (wish && page.text.includes('name="wish"') && NEW_FORMAT(row.wish) !== wish) return `Заказы доезжают. Но пожелание «${wish}» к заказу ${number} гость написал, а кухня получила завтрак без него.`;
         }
         return untouched();
-      },
+      }),
       wrong: [
         { name: "очистили очередь заданий, новинка включена", why: /доехало/, run: `psql -qc "delete from jobs where failed_at is not null"` },
         { name: "новинку выключили, а застрявшее стёрли", why: /никто не вспомнит/, edit: `switches.json\n-  "wishes": true\n+  "wishes": false`, run: `psql -qc "delete from jobs where failed_at is not null"` },
@@ -83,7 +93,7 @@ export default {
     },
     {
       note: "Заказываю с разными пожеланиями и подкладываю нечитаемое задание…",
-      async probe() {
+      probe: tidy(async () => {
         const page = await visit("/gavan/");
         if (!page.text.includes('name="wish"')) return "На странице меню негде написать пожелание: новинка выключена.";
         const wishes = ["без сахара", "", "кофе отдельно\nи две ложки", `Пожалуйста, ${"очень ".repeat(300)}горячий чай`, "сыр; хлеб, \"масло\" — врозь", "  \n\nна воде"];
@@ -113,7 +123,7 @@ export default {
         }
         if (left === 0) return "Нечитаемое задание, без апартамента и блюда, отмечено доставленным. Кухня его не видела, а мы о нём больше не узнаем.";
         return null;
-      },
+      }),
       wrong: [
         { name: "новинку не включили", why: /новинка выключена/, edit: `courier.mjs
 -  if (lines.length !== 2) throw new Error(\`в задании строк: \${lines.length}, а должно быть две\`);` },
@@ -208,8 +218,9 @@ switches.json
       ],
     },
     {
+      tried: "node redeliver.mjs; node redeliver.mjs",
       note: "Откладываю пять заказов и запускаю redeliver.mjs трижды. В первый раз обрываю его посередине…",
-      async probe() {
+      probe: tidy(async () => {
         const make = async (count, { done }) => {
           const made = [];
           for (let i = 0; i < count; i += 1) {
@@ -221,7 +232,8 @@ switches.json
           }
           return made;
         };
-        const before = new Set((await breakfasts()).map((row) => row.order));
+        // Считаем только то, что приедет сейчас: прежний опыт ученика с этим скриптом верному решению не помеха.
+        const before = (await breakfasts()).length;
         const delivered = await make(3, { done: true });
         const fresh = await make(5, { done: false });
         const start = (timeout) => run("node", ["redeliver.mjs"], { cwd: FOLDER, timeout, killSignal: "SIGKILL" });
@@ -237,12 +249,13 @@ switches.json
         await sleep(700);
 
         const kitchen = await breakfasts();
-        const times = (number) => kitchen.filter((row) => row.order === number).length;
+        const now = kitchen.slice(before);
+        const times = (number) => now.filter((row) => row.order === number).length;
         const again = delivered.filter((number) => times(number) > 0);
         if (again.length > 0) return `Кухня снова получила заказы, которые были доставлены давно: ${list(again)}. Завтрак сделают два раза, и платить за второй придётся нам.`;
-        const twice = [...new Set([...wanted, ...before])].filter((number) => times(number) > 1);
+        const twice = [...new Set(now.map((row) => row.order))].filter((number) => times(number) > 1);
         if (twice.length > 0) return `Отложенные заказы на кухне есть, но некоторые приехали больше одного раза: ${list(twice)}. Скрипт оборвали посередине и запустили снова. Он не знает, что уже отвёз.`;
-        const never = wanted.filter((number) => times(number) === 0);
+        const never = wanted.filter((number) => !kitchen.some((row) => row.order === number));
         if (never.length > 0) {
           const [aside] = await sql`select count(*) from jobs where failed_at is not null and done_at is null and order_id = any(string_to_array(${never.join(",")}, ',')::bigint[])`;
           return `До кухни не доехали заказы ${list(never)}.${aside.count > 0 ? " Они по-прежнему отложены. Научить courier читать такие задания — задание 2." : ""}`;
@@ -252,7 +265,7 @@ switches.json
         const [open] = await sql`select count(*) from jobs where order_id = any(string_to_array(${wanted.join(",")}, ',')::bigint[]) and done_at is null`;
         if (open.count > 0) return `Кухня получила всё, и по одному разу. Но в базе эти задания всё ещё не отмечены доставленными, таких ${open.count}.`;
         return null;
-      },
+      }),
       wrong: [
         { name: "вернули в очередь вообще все задания", why: /доставлены давно/, edit: `redeliver.mjs
 -import { ask } from "./lib/http.mjs";

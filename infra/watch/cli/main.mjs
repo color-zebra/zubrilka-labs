@@ -1,4 +1,5 @@
 // Команда лаборатории: lab <команда> [урок] [задание], в терминале дежурного.
+import { existsSync } from "node:fs";
 import { begin, checkTask, demandLesson, doctor, firstError, lessons, loadLesson, prepare, readSolution, settle } from "./check.mjs";
 import { currentLesson, startedAt } from "./folder.mjs";
 import { calm, door, logs, PROGRAMS, Stop } from "./world.mjs";
@@ -64,15 +65,18 @@ async function status() {
   const lesson = currentLesson();
   console.log(lesson ? `Открыт урок ${lesson}.` : "Урок не начат: lab start 3-1");
   for (const name of [...PROGRAMS, "base", "jaeger"]) {
-    const { ready, said } = await door(name);
+    const { ready, said: words } = await door(name);
+    const said = name === "base" && !existsSync("/data/main/PG_VERSION") ? "папки с данными /data/main нет" : words;
     console.log(`  ${name.padEnd(8)} ${ready ? "работает" : "не работает"}${ready || !said ? "" : `\n${firstError(said).replace(/^/gm, "  ")}`}`);
   }
 }
 
+/** Нули в конце VictoriaLogs отбрасывает: «.599Z» раньше, чем «.599001Z», хотя по буквам наоборот. */
+const moment = ({ _time }) => _time.slice(0, -1).padEnd(30, "0");
 async function showLog(name, word = "") {
   const known = [...PROGRAMS, "base", "jaeger"];
   if (!known.includes(name)) throw new Stop(`Чей журнал показать: ${known.join(", ")}? Например: lab log menu`);
-  const rows = (await logs(`{program="${name}"}`, Math.max(startedAt(), Date.now() - 24 * 3_600_000))).sort((a, b) => a._time.localeCompare(b._time))
+  const rows = (await logs(`{program="${name}"}`, Math.max(startedAt(), Date.now() - 24 * 3_600_000))).sort((a, b) => moment(a).localeCompare(moment(b)))
     .filter((row) => JSON.stringify(row).toLowerCase().includes(word.toLowerCase())).slice(-15);
   if (rows.length === 0) console.log(`С начала урока ${name} ничего${word && ` со словом «${word}»`} не записала.`);
   for (const { _time, _stream, _stream_id, _msg, program, level, stack, ...fields } of rows) {
