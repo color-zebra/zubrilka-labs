@@ -1,0 +1,45 @@
+# Дело ten-seconds: две площадки. На старой база, nginx и три копии сервера, на новой четвёртая, между ними два шлюза. Запускает
+# capture/far.mjs. Вчера четвёртая копия ещё стояла на старой площадке, это app-4-old.
+name: zubrilka-s20c-f
+x-machine: &machine
+  image: "${IMAGE:-zubrilka-far-copy}"
+  pull_policy: never
+  init: true
+  stop_grace_period: 1s
+  cap_add: [NET_ADMIN]
+  environment: &clock
+    LD_PRELOAD: /usr/lib/faketime.so
+    FAKETIME: "${CLOCK:-+0s}"
+    FAKETIME_DONT_FAKE_MONOTONIC: "1"
+    TZ: Europe/Moscow
+    OLD: "${OLD:-198.19.72}"
+    NEW: "${NEW:-198.19.73}"
+    LINK: "${LINK:-198.19.74}"
+  volumes: [".:/stand:ro"]
+x-copy: &copy { <<: *machine, mem_limit: 640m, memswap_limit: 640m, command: ["sh", "/stand/road.sh", "node", "--max-old-space-size=400", "/stand/server.mjs"] }
+
+services:
+  postgres:
+    image: postgres:18@sha256:979bccfde35445db618c65107d27d08c6c21339d8dc3ad4c830c6633947be0e4
+    command: postgres -c fsync=off -c synchronous_commit=off -c shared_buffers=256MB
+    shm_size: 256m
+    environment: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: klyuch }
+    volumes: ["./init.sql:/docker-entrypoint-initdb.d/init.sql:ro"]
+    healthcheck: { test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], interval: 1s, timeout: 3s, retries: 150 }
+    networks: { old: { ipv4_address: "${OLD:-198.19.72}.5" } }
+  # Дорогу на новую площадку базе показывает сосед: своего ip в её образе нет.
+  base-road: { <<: *machine, network_mode: "service:postgres", command: ["sh", "/stand/road.sh", "sleep", "infinity"] }
+  app-1: { <<: *copy, hostname: app-1, networks: { old: { ipv4_address: "${OLD:-198.19.72}.11" } } }
+  app-2: { <<: *copy, hostname: app-2, networks: { old: { ipv4_address: "${OLD:-198.19.72}.12" } } }
+  app-3: { <<: *copy, hostname: app-3, networks: { old: { ipv4_address: "${OLD:-198.19.72}.13" } } }
+  app-4-old: { <<: *copy, hostname: app-4, networks: { old: { ipv4_address: "${OLD:-198.19.72}.14" } } }
+  app-4: { <<: *copy, hostname: app-4, networks: { new: { ipv4_address: "${NEW:-198.19.73}.14" } } }
+  gate-old: { <<: *machine, sysctls: { net.ipv4.ip_forward: 1 }, command: ["sh", "/stand/gate.sh", "old"], networks: { old: { ipv4_address: "${OLD:-198.19.72}.2" }, link: { ipv4_address: "${LINK:-198.19.74}.2" } } }
+  gate-new: { <<: *machine, sysctls: { net.ipv4.ip_forward: 1 }, command: ["sh", "/stand/gate.sh", "new"], networks: { new: { ipv4_address: "${NEW:-198.19.73}.2" }, link: { ipv4_address: "${LINK:-198.19.74}.3" } } }
+  door-1: { <<: *machine, hostname: door-1, command: ["sh", "/stand/road.sh", "sh", "/stand/door.sh", "${FOURTH:-new}"], networks: { old: { ipv4_address: "${OLD:-198.19.72}.21" } } }
+  people: { <<: *machine, command: ["sh", "/stand/road.sh", "sleep", "infinity"], volumes: [".:/stand:ro", "${OUT:-./out}:/out"], networks: { old: { ipv4_address: "${OLD:-198.19.72}.100" } } }
+
+networks:
+  old: { ipam: { config: [{ subnet: "${OLD:-198.19.72}.0/24" }] } }
+  new: { ipam: { config: [{ subnet: "${NEW:-198.19.73}.0/24" }] } }
+  link: { ipam: { config: [{ subnet: "${LINK:-198.19.74}.0/24" }] } }
