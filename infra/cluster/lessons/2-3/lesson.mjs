@@ -165,7 +165,7 @@ manifests/price.yaml
         const now = await look();
         if (now) return now;
         await deploy({ wait: "30s" });
-        await sleep(1500);
+        await sleep(3000);
         const later = await look();
         if (later) return `Сейчас всё верно. Но CI запустил deploy.sh ещё раз, и вот что вышло: ${later}`;
         if (booked.status === 201 && !(await base("state")).bookings.length) return "Цена верная, но после выкатки пропали брони.";

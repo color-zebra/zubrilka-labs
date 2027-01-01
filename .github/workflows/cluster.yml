@@ -83,6 +83,8 @@ jobs:
           ls tours/old/*/manifests/settings.yaml
           echo "# моя пометка" >>tours/deploy.sh
           rm -r tours/old
+      - name: Каждая правка из решений находит своё место
+        run: docker compose exec -T -e LAB_TOURS=/tmp/dry laptop node /usr/lib/lab/cli/dry.mjs
       - name: На чём остановились
         if: failure()
         run: echo "::error::$(tail -n 25 /tmp/student.txt | head -c 3500 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
