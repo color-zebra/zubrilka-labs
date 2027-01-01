@@ -68,7 +68,8 @@ export default {
         // Копии живут недолго и адреса у них меняются. Имя должно пережить любую из них.
         await kubectl(["delete", "pods", "-l", "app=price", "--grace-period=1"]);
         if ((await until(async () => { const list = await copies("price"); return list.length >= 2 && list.every(({ ready }) => ready); }, 30_000)) === null) return "Мы удалили все копии price, и новые за полминуты не поднялись.";
-        await sleep(1500);
+        // Вход узнаёт о новых копиях не сразу. Не узнает и за десять секунд — значит, дело в файле.
+        await until(async () => (await visit("/price?walk=roofs")).status === 200, 10_000);
         const again = await ask();
         if (again) return `Мы удалили все копии price, поднялись новые, и цена пропала: ${said(again)}.`;
         return null;
@@ -112,6 +113,7 @@ manifests/ingress.yaml
           const answer = await test();
           return `Дарина нажала «отправить пробное»: ${said(answer)}. Копия sms запущена, но не готова.`;
         }
+        await until(async () => (await test()).status === 201, 10_000);
         const first = await test();
         if (first.status !== 201) return `Дарина нажала «отправить пробное»: ${said(first)}.`;
         if (!(await base("state")).letters.some((letter) => letter.test)) return "Программа ответила, что сообщение ушло, а до службы сообщений оно не дошло.";

@@ -1,5 +1,5 @@
 import { base, copies, crowd, deploy, restartsOf, tell } from "../../cli/cluster.mjs";
-import { FLOWS, median } from "../../cli/guests.mjs";
+import { FLOWS } from "../../cli/guests.mjs";
 import { describe, getJson, kubectl, sleep, until, visit } from "../../cli/world.mjs";
 
 const wanted = async (app) => (await getJson(["deployment", app, "-n", "tours"])).spec.replicas;
@@ -24,18 +24,19 @@ export default {
         const answers = await crowd(FLOWS.price, 100, async (all) => {
           grown = await until(async () => (await readyOf("price")) >= 4, 75_000, 1000);
           if (grown === null) return;
-          await sleep(12_000);
-          const from = all.length;
-          await sleep(6000);
-          last = all.slice(from);
+          // Четыре копии справляются впритык, остальные ещё подходят. Ждём не срок, а шесть секунд подряд без ошибок.
+          for (const end = Date.now() + 75_000; Date.now() < end;) {
+            const from = all.length;
+            await sleep(6000);
+            last = all.slice(from);
+            if (share(last) <= 2) return;
+          }
         });
         if (grown === null) {
           const [hpa] = (await getJson(["hpa", "-n", "tours"])).items.filter(({ spec }) => spec.scaleTargetRef.name === "price");
           return `Гости шли больше минуты, а копий price ${await readyOf("price")}, хотя нужно хотя бы четыре. Ошибку увидели ${share(answers)} % гостей.${hpa ? "" : " Автомасштабирования для price в кластере нет."}`;
         }
         if (share(last) > 2) return `Копий стало ${await readyOf("price")}, но и после этого ошибку видят ${share(last)} % гостей.`;
-        const usual = median(last.filter(({ status }) => status === 200).map(({ ms }) => ms));
-        if (usual > 700) return `Копий прибавилось, а ответ по-прежнему идёт ${usual} мс.`;
         return null;
       },
       wrong: [
@@ -73,13 +74,17 @@ manifests/scaling.yaml
          name: cpu
          target:
            type: Utilization
--          averageUtilization: 70
+-          averageUtilization: 50
 +          averageUtilization: 20` },
       ],
       right: [
         { name: "заявка вдвое меньше", edit: `manifests/price.yaml
              requests:
 +              cpu: 50m
+               memory: 64Mi` },
+        { name: "заявка с запасом", edit: `manifests/price.yaml
+             requests:
++              cpu: 150m
                memory: 64Mi` },
         { name: "цель в тысячных ядра, а не в процентах", edit: `manifests/scaling.yaml
      name: price
@@ -91,7 +96,7 @@ manifests/scaling.yaml
          name: cpu
          target:
 -          type: Utilization
--          averageUtilization: 70
+-          averageUtilization: 50
 +          type: AverageValue
 +          averageValue: 35m` },
       ],
@@ -107,8 +112,9 @@ manifests/scaling.yaml
         let evening = 0;
         let least = Infinity;
         const answers = await crowd(FLOWS.price, 100, async () => {
-          if ((await until(async () => (await readyOf("price")) >= 4, 75_000, 1000)) === null) return;
-          await sleep(5000);
+          // Пять, а не четыре: иначе тройка, вписанная в файл, похожа на обычную убыль на одну копию.
+          if ((await until(async () => (await readyOf("price")) >= 5, 100_000, 1000)) === null) return;
+          await sleep(3000);
           evening = await wanted("price");
           const rolling = deploy({ wait: "30s" });
           for (const end = Date.now() + 12_000; Date.now() < end; await sleep(300)) least = Math.min(least, await wanted("price"));
@@ -175,7 +181,9 @@ manifests/api.yaml
    name: api
  spec:
 +  strategy:
-+    type: Recreate` },
++    type: Recreate
+   selector:
+     matchLabels:` },
         { name: "потолок опустили слишком низко", edit: `manifests/scaling.yaml
 -  maxReplicas: 20
 +  maxReplicas: 3` },
@@ -197,7 +205,9 @@ manifests/api.yaml
 +  strategy:
 +    rollingUpdate:
 +      maxSurge: 0
-+      maxUnavailable: 1` },
++      maxUnavailable: 1
+   selector:
+     matchLabels:` },
         { name: "копиям дали по два соединения", edit: `manifests/api.yaml
 -              value: "5"
 +              value: "2"

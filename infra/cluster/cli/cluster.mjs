@@ -51,7 +51,12 @@ export async function base(command) {
 
 /** Утро: всё, что заведено в кластере, исчезает, и CI выкатывает то, что лежит в папке. */
 export async function morning({ wait, folder, outside } = {}) {
-  await kubectl(["delete", "namespace", "tours", "--ignore-not-found"], { limit: 90 });
+  // Кластер может не принять просьбу с первого раза: повторяем, пока пространство и правда не исчезнет.
+  const gone = async () => {
+    const { code } = await kubectl(["delete", "namespace", "tours", "--ignore-not-found"], { limit: 90 });
+    return code === 0 && (await kubectl(["get", "namespace", "tours", "--ignore-not-found", "-o", "name"])).out.trim() === "";
+  };
+  if ((await until(gone, 120_000, 1000)) === null) throw new Stop("Не получилось убрать пространство tours. На своём компьютере, в папке infra/cluster, выполните: docker compose restart cluster. Потом проверьте ещё раз.");
   const { code, err } = await kubectl(["create", "namespace", "tours"]);
   if (code !== 0) throw new Error(`Не получилось подготовить кластер: ${err}`);
   await base("clear");
@@ -75,9 +80,9 @@ export async function settle(limit = 20_000) {
     const { items } = await getJson(["deployments", "-n", "tours"]);
     return items.length > 0 && items.every(({ spec, status, metadata }) => status.observedGeneration === metadata.generation && status.updatedReplicas === spec.replicas && status.availableReplicas === spec.replicas && status.replicas === spec.replicas);
   }, limit);
-  // Вход узнаёт о новых адресах чуть позже, чем копии становятся готовы.
+  // Вход узнаёт о новых адресах чуть позже, чем копии становятся готовы: новости он читает раз в две секунды.
   await until(async () => (await visit("/")).status === 200, 3000);
-  await sleep(500);
+  await sleep(2500);
 }
 
 /** Поток гостей: rate запросов в секунду, пока идёт работа. Возвращает все ответы. */
