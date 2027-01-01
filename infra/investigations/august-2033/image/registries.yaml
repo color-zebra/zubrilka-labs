@@ -1,0 +1,3 @@
+mirrors:
+  docker.io: { endpoint: ["http://laptop:5000"] }
+  registry.klyuch.example: { endpoint: ["http://laptop:5000"] }

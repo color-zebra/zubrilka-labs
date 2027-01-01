@@ -1,0 +1,35 @@
+# «Ключ» в августе 2033 года: управляющая часть кластера, шесть узлов, база и ноутбук дежурного. Запускают capture/*.mjs.
+name: zubrilka-s21c
+x-node: &node
+  build: { context: image, dockerfile: cluster.Dockerfile }
+  image: zubrilka-s21c-k3s
+  privileged: true
+  cgroup: private
+  command: [node]
+  depends_on: [laptop, cloud]
+  tmpfs: [/run, /var/run]
+  environment: { GOGC: "50" }
+  stop_grace_period: 2s
+services:
+  laptop:
+    build: { context: ., dockerfile: image/laptop.Dockerfile, additional_contexts: { cluster: ../../cluster } }
+    image: zubrilka-s21c-laptop
+    init: true
+    environment: { KUBECONFIG: /keys/kubeconfig, PGHOST: postgres, PGUSER: postgres, PGPASSWORD: postgres, PGDATABASE: klyuch }
+    volumes: ["keys:/keys:ro", "../../cluster/cli/registry.mjs:/usr/lib/registry.mjs:ro", ".:/stand:ro", "${OUT:-./out}:/out"]
+  cloud: { <<: *node, hostname: cloud, command: [cloud], depends_on: [laptop], volumes: ["keys:/keys"] }
+  node-1: { <<: *node, hostname: node-1 }
+  node-2: { <<: *node, hostname: node-2 }
+  node-3: { <<: *node, hostname: node-3 }
+  node-4: { <<: *node, hostname: node-4 }
+  node-5: { <<: *node, hostname: node-5 }
+  node-6: { <<: *node, hostname: node-6 }
+  postgres:
+    image: postgres:18@sha256:979bccfde35445db618c65107d27d08c6c21339d8dc3ad4c830c6633947be0e4
+    command: postgres -c fsync=off -c synchronous_commit=off -c max_connections=150
+    environment: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: klyuch }
+    tmpfs: [/var/lib/postgresql]
+    volumes: ["./init.sql:/docker-entrypoint-initdb.d/init.sql:ro"]
+volumes: { keys: {} }
+networks:
+  default: { ipam: { config: [{ subnet: "${SUBNET:-198.19.21.0/24}" }] } }

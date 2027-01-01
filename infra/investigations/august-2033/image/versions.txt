@@ -1,0 +1,4 @@
+calendar 3.4.0
+server 9.12.0
+video 1.3.0
+scaler 1.0.0

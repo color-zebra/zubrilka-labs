@@ -2,9 +2,9 @@ name: Поломки сервера
 
 on:
   push:
-    paths: [infra/**, "!infra/cluster/**", "!infra/watch/**", .github/workflows/infra.yml]
+    paths: [infra/**, "!infra/cluster/**", "!infra/watch/**", "!infra/investigations/**", .github/workflows/infra.yml]
   pull_request:
-    paths: [infra/**, "!infra/cluster/**", "!infra/watch/**", .github/workflows/infra.yml]
+    paths: [infra/**, "!infra/cluster/**", "!infra/watch/**", "!infra/investigations/**", .github/workflows/infra.yml]
   workflow_dispatch:
 
 permissions:
