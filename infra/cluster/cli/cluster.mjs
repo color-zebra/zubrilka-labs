@@ -51,14 +51,19 @@ export async function base(command) {
 
 /** Утро: всё, что заведено в кластере, исчезает, и CI выкатывает то, что лежит в папке. */
 export async function morning({ wait, folder, outside } = {}) {
-  // Кластер может не принять просьбу с первого раза: повторяем, пока пространство и правда не исчезнет.
-  const gone = async () => {
-    const { code } = await kubectl(["delete", "namespace", "tours", "--ignore-not-found"], { limit: 90 });
-    return code === 0 && (await kubectl(["get", "namespace", "tours", "--ignore-not-found", "-o", "name"])).out.trim() === "";
+  // Кластер может не принять просьбу с первого раза. Тогда начинаем сначала: убираем пространство и заводим пустое.
+  let trouble;
+  const fresh = async () => {
+    for (const args of [["delete", "namespace", "tours", "--ignore-not-found"], ["create", "namespace", "tours"]]) {
+      const { code, err } = await kubectl(args, { limit: 90 });
+      if (code !== 0) {
+        trouble = err;
+        return false;
+      }
+    }
+    return true;
   };
-  if ((await until(gone, 120_000, 1000)) === null) throw new Stop("Не получилось убрать пространство tours. На своём компьютере, в папке infra/cluster, выполните: docker compose restart cluster. Потом проверьте ещё раз.");
-  const { code, err } = await kubectl(["create", "namespace", "tours"]);
-  if (code !== 0) throw new Error(`Не получилось подготовить кластер: ${err}`);
+  if ((await until(fresh, 120_000, 1000)) === null) throw new Stop(`Не получилось подготовить пространство tours: ${trouble || "кластер не ответил вовремя"}. На своём компьютере, в папке infra/cluster, выполните: docker compose restart cluster. Потом проверьте ещё раз.`);
   await base("clear");
   await outside?.();
   return deploy({ wait, folder });
