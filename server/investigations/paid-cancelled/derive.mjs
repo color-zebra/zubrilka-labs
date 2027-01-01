@@ -3,13 +3,13 @@
 const lines = (text) => text.split("\n").filter(Boolean);
 const cells = (text) => lines(text).map((line) => line.split(";"));
 const number = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, " ");
-const rub = (kopecks) => `${number(Math.round(Number(kopecks) / 100))} ₽`;
+const rub = (kopecks) => `${number(Math.round(Number(kopecks) / 100))}`;
 const clock = (stamp) => stamp.slice(11, 16);
 const second = (stamp) => stamp.slice(11, 19);
 const STEP = 10;
 const FROM = 13 * 60 + 20;
 const minute = (stamp) => Number(stamp.slice(11, 13)) * 60 + Number(stamp.slice(14, 16));
-const STATUS = { cancelled: "снята", waiting: "ждёт оплаты", confirmed: "подтверждена" };
+const STATUS = { cancelled: "снята", waiting: "ждёт", confirmed: "подтверждена" };
 
 export default ({ read }) => {
   const told = lines(read("guests.jsonl")).map((line) => JSON.parse(line)).filter((one) => one.story);

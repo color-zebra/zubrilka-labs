@@ -35,7 +35,7 @@ export default ({ read }) => {
   const byFlat = new Map();
   for (const [flat, at] of changes) byFlat.set(flat, [...(byFlat.get(flat) ?? []), Date.parse(at.replace(" ", "T").replace("+03", "+03:00"))]);
   const end = Math.max(...[...byFlat.values()].flat());
-  const groups = [["одна перемена"], ["две и больше, между последними больше двух минут"], ["две и больше, между последними от минуты до двух"], ["две и больше, между последними меньше минуты"]].map(([name]) => ({ name, flats: 0, apart: 0, free: 0 }));
+  const groups = [["одна"], ["несколько, пауза больше 2 минут"], ["несколько, пауза 1–2 минуты"], ["несколько, пауза меньше минуты"]].map(([name]) => ({ name, flats: 0, apart: 0, free: 0 }));
   for (const [flat, stamps] of byFlat) {
     if (end - stamps.at(-1) < 180_000) continue;
     const gap = stamps.at(-1) - stamps.at(-2);
