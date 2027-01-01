@@ -1,0 +1,9 @@
+# Пропала цель — пропал и ряд up, сравнивать с нулём нечего. Отсутствие ловит absent, и каждую программу ему называют по имени.
+rules.yml
+-        expr: up == 0
++        expr: |
++          up == 0
++          or absent(up{job="shop"})
++          or absent(up{job="menu"})
++          or absent(up{job="orders"})
++          or absent(up{job="courier"})

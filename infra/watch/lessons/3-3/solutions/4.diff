@@ -1,0 +1,21 @@
+# Звонок — когда гость прямо сейчас без завтрака и помочь может только человек. Остальное подождёт до утра.
+rules.yml
+-        labels: { severity: page }
++        labels: { severity: ticket }
+         annotations: { summary: "У {{ $labels.customer }} шесть часов держатся редкие ошибки" }
+
+-        labels: { severity: page }
++        labels: { severity: ticket }
+         annotations: { summary: "{{ $labels.job }} перезапустилась" }
+
+-        labels: { severity: page }
++        labels: { severity: ticket }
+         annotations: { summary: "{{ $labels.job }} занимает много памяти" }
+
+-        labels: { severity: page }
++        labels: { severity: ticket }
+         annotations: { summary: "{{ $labels.job }} занимает почти целое ядро" }
+
+-        labels: { severity: page }
++        labels: { severity: ticket }
+         annotations: { summary: "Много запросов к несуществующим отелям" }

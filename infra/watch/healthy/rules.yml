@@ -1,0 +1,65 @@
+# Правила тревог. severity: page — звонок дежурному в любое время суток, severity: ticket — запись в список дел на утро.
+groups:
+  - name: Завтраки
+    rules:
+      # Гости одного заказчика получают ошибки вместо меню или заказа.
+      - alert: ShopErrors
+        expr: |
+          sum by (customer) (rate(shop_requests_total{result="bad"}[10m]))
+            / sum by (customer) (rate(shop_requests_total[10m])) > 0.1
+          and sum by (customer) (increase(shop_requests_total{result="bad"}[30m])) >= 3
+        for: 1m
+        labels: { severity: page }
+        annotations: { summary: "Гости {{ $labels.customer }} получают ошибки" }
+
+      # Программа замолчала: не отвечает или пропала из списка.
+      - alert: ProgramSilent
+        expr: |
+          up == 0
+          or absent(up{job="shop"})
+          or absent(up{job="menu"})
+          or absent(up{job="orders"})
+          or absent(up{job="courier"})
+        for: 2m
+        labels: { severity: page }
+        annotations: { summary: "{{ $labels.job }} молчит" }
+
+      # Заказы приняты, но до кухни не доходят.
+      - alert: OrdersStuck
+        expr: courier_waiting > 20
+        for: 10m
+        labels: { severity: page }
+        annotations: { summary: "Кухня не получает заказы, ждут {{ $value }}" }
+
+      # Ошибок немного, но они не кончаются.
+      - alert: ErrorsSlowly
+        expr: |
+          sum by (customer) (rate(shop_requests_total{result="bad"}[6h]))
+            / sum by (customer) (rate(shop_requests_total[6h])) > 0.01
+        for: 1h
+        labels: { severity: ticket }
+        annotations: { summary: "У {{ $labels.customer }} шесть часов держатся редкие ошибки" }
+
+      - alert: ProgramRestarted
+        expr: changes(process_start_time_seconds[10m]) > 0
+        labels: { severity: ticket }
+        annotations: { summary: "{{ $labels.job }} перезапустилась" }
+
+      - alert: MemoryHigh
+        expr: process_resident_memory_bytes > 300e6
+        for: 15m
+        labels: { severity: ticket }
+        annotations: { summary: "{{ $labels.job }} занимает много памяти" }
+
+      - alert: CpuHigh
+        expr: rate(process_cpu_seconds_total[10m]) > 0.8
+        for: 15m
+        labels: { severity: ticket }
+        annotations: { summary: "{{ $labels.job }} занимает почти целое ядро" }
+
+      # Кто-то открывает адреса отелей, которых у нас нет.
+      - alert: UnknownAddresses
+        expr: rate(shop_requests_total{customer="unknown"}[10m]) > 1
+        for: 5m
+        labels: { severity: ticket }
+        annotations: { summary: "Много запросов к несуществующим отелям" }

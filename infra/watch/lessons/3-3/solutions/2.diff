@@ -1,0 +1,7 @@
+# Одна ошибка из одного запроса — это сто процентов. Поэтому к доле добавлено число: не меньше трёх за полчаса.
+rules.yml
+-          sum by (customer) (rate(shop_requests_total{result="bad"}[5m]))
+-            / sum by (customer) (rate(shop_requests_total[5m])) > 0.1
++          sum by (customer) (rate(shop_requests_total{result="bad"}[10m]))
++            / sum by (customer) (rate(shop_requests_total[10m])) > 0.1
++          and sum by (customer) (increase(shop_requests_total{result="bad"}[30m])) >= 3

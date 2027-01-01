@@ -1,0 +1,11 @@
+# Доля считается у каждого заказчика отдельно. Ждать пять минут сверх окна некогда: хватит одной.
+rules.yml
+-          sum(rate(shop_requests_total{result="bad"}[5m]))
+-            / sum(rate(shop_requests_total[5m])) > 0.1
+-        for: 5m
++          sum by (customer) (rate(shop_requests_total{result="bad"}[5m]))
++            / sum by (customer) (rate(shop_requests_total[5m])) > 0.1
++        for: 1m
+
+-        annotations: { summary: "Гости получают ошибки" }
++        annotations: { summary: "Гости {{ $labels.customer }} получают ошибки" }
