@@ -1,0 +1,41 @@
+# «Ключ» в июне 2033 года: база, сервер, исполнитель и чужие программы. Запускают capture/pay.mjs и capture/partners.mjs.
+# Образ — от стенда march-2032 (docker build --target node -t zubrilka-s14c ../march-2032/image, с --target base — база, с --target door — прокси).
+name: zubrilka-s14c-june
+x-clock: &clock
+  LD_PRELOAD: /usr/lib/faketime.so
+  FAKETIME: "${CLOCK:-+0s}"
+  FAKETIME_DONT_FAKE_MONOTONIC: "1"
+  TZ: Europe/Moscow
+  WORLD: "${WORLD:-real}"
+  SCENE: "${SCENE:-}"
+x-machine: &machine
+  image: zubrilka-s14c
+  pull_policy: never
+  init: true
+  stop_grace_period: 2s
+  environment: *clock
+  volumes: ["..:/stand:ro", "${OUT:-./out}:/out"]
+
+services:
+  postgres:
+    image: zubrilka-s14c-base
+    pull_policy: never
+    user: postgres # от root база перезапускает себя сама, и общая память libfaketime остаётся чужой
+    command: postgres -c fsync=off -c synchronous_commit=off -c shared_buffers=128MB
+    shm_size: 128m
+    environment: { <<: *clock, POSTGRES_PASSWORD: postgres, POSTGRES_DB: klyuch }
+    volumes: ["data:/var/lib/postgresql", "./${FOLDER:-pay}/init.sql:/docker-entrypoint-initdb.d/init.sql:ro"]
+    healthcheck: { test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], interval: 1s, timeout: 3s, retries: 25 }
+  # Дело об оплате
+  service: { <<: *machine, profiles: [pay], hostname: payments, command: ["node", "/stand/june-2033/pay/service.mjs"] }
+  server: { <<: *machine, profiles: [pay], hostname: server, command: ["node", "/stand/june-2033/pay/server.mjs"] }
+  guests: { <<: *machine, profiles: [pay], hostname: guests, command: ["node", "/stand/june-2033/pay/guests.mjs"] }
+  # Дело об агентствах
+  site: { <<: *machine, profiles: [partners], hostname: server, command: ["node", "/stand/june-2033/partners/server.mjs"] }
+  worker: { <<: *machine, profiles: [partners], hostname: notify, command: ["node", "/stand/june-2033/partners/worker.mjs"] }
+  agencies: { <<: *machine, profiles: [partners], hostname: agencies, command: ["node", "/stand/june-2033/partners/agencies.mjs"] }
+  door: { <<: *machine, image: zubrilka-s14c-door, profiles: [partners], hostname: door, command: ["nginx", "-c", "/stand/june-2033/partners/${DOOR:-door}.conf"] }
+
+volumes: { data: {} }
+networks:
+  default: { ipam: { config: [{ subnet: "${SUBNET:-198.18.44.0/24}" }] } }
