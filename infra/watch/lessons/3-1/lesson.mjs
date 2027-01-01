@@ -56,9 +56,12 @@ export default {
         return spoil(async () => {
           await sql`insert into customers (id, name) values ('briz', 'Бриз')`;
           await sql`insert into dishes (customer, name, price) values ('briz', 'Каша с тыквой', 1300)`;
-          const fresh = await during(() => crowd(many(5, "/briz/")));
-          if (total(fresh.rows, { customer: "briz", result: "good" }) < 5) return "С тремя отелями всё верно. Но мы завели четвёртого заказчика, «Бриз» (briz), открыли его меню пять раз, а в метрике его не нашли. Список отелей живёт в базе, а не в коде.";
-          return null;
+          // Список отелей можно держать в программе и обновлять из базы, поэтому ждём.
+          const seen = await until(async () => {
+            const fresh = await during(() => crowd(many(5, "/briz/")));
+            return total(fresh.rows, { customer: "briz", result: "good" }) >= 5;
+          }, 12_000, 500);
+          return seen ? null : "С тремя отелями всё верно. Но мы завели в базе четвёртого заказчика, «Бриз» (briz), и десять секунд открывали его меню, а в метрике его не нашли.";
         });
       },
       wrong: [
@@ -95,6 +98,15 @@ export default {
       right: [
         { name: "чужие адреса не считаются совсем", edit: `${SHOP_LABEL}+    if (answer.status === 404) return;
 +    requests.inc({ page, customer: params.customer, result: isBad(answer) ? "bad" : "good" });` },
+        { name: "список отелей из базы, обновляется раз в пять секунд", edit: `${SHOP_LABEL}+    const customer = known.has(params.customer) ? params.customer : "unknown";
++    requests.inc({ page, customer, result: isBad(answer) ? "bad" : "good" });
+
+ import { Counter } from "./lib/metrics.mjs";
++import { sql } from "./lib/base.mjs";
++const known = new Set();
++const refresh = async () => { for (const { id } of await sql\`select id from customers\`) known.add(id); };
++await refresh();
++setInterval(() => refresh().catch(() => {}), 5000);` },
         { name: "имя заказчика кладёт в ответ сама страница", edit: `${SHOP_LABEL}+    requests.inc({ page, customer: answer.customer, result: isBad(answer) ? "bad" : "good" });
 
 -  return { html: menuPage(json, query) };
