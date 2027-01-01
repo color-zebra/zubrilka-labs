@@ -26,7 +26,7 @@ const askCalendar = (path) => new Promise((resolve, reject) => {
   request.on("error", reject);
 });
 
-serve({
+const server = serve({
   async handle(request, response, url) {
     if (url.pathname === "/metrics") return response.end(JSON.stringify({ copy: COPY, links: opened.size, line: line.length }));
     const from = performance.now();
@@ -43,4 +43,5 @@ serve({
     response.writeHead(status, { "x-copy": copy }).end();
   },
 });
+process.on("SIGTERM", () => { say("получен SIGTERM, выхожу"); server.close(() => process.exit(0)); server.closeIdleConnections(); });
 say("старт");

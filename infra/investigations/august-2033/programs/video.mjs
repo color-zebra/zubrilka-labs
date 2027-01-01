@@ -27,6 +27,8 @@ while (!stopping) {
   const frames = Buffer.alloc(160 * 1024 * 1024 + Math.round(Math.random() * 3e7), 1);
   const more = [];
   let percent = 0;
+  let dropped = false;
+  const from = Date.now();
   const mark = () => db.query("WITH a AS (UPDATE video_attempts SET seen_at = now(), percent = $3 WHERE job_id = $1 AND attempt = $2) UPDATE video_jobs SET seen_at = now() WHERE id = $1", [job.id, job.attempts, percent]);
   const marks = setInterval(() => mark().catch((error) => say(`ERROR ${error.message}`)), 10_000);
   // Секунда ролика — полторы секунды работы; процессор занят четверть этого времени.
@@ -35,6 +37,7 @@ while (!stopping) {
     frames[second] = second;
     if (WORLD === "memory" && second % 5 === 0) more.push(Buffer.alloc(20 * 1024 * 1024, 1));
     if (WORLD === "liveness" && second > 60) work(200_000);
+    if (WORLD === "deadline" && Date.now() - from > 330_000) { dropped = true; break; }
     if (WORLD === "bad-frame" && job.seconds > 200 && second === Math.round(job.seconds * 0.4)) throw new Error(`frame ${second * 25}: unexpected end of data`);
     const now = Math.floor(((second + 1) / job.seconds) * 100);
     if (Math.floor(now / 10) > Math.floor(percent / 10)) say(`видео ${job.id}: готово ${Math.floor(now / 10) * 10}%`);
@@ -42,9 +45,14 @@ while (!stopping) {
   }
   clearInterval(marks);
   await mark();
+  current = null;
+  if (dropped) {
+    await db.query("UPDATE video_jobs SET owner = NULL WHERE id = $1", [job.id]);
+    say(`видео ${job.id}: вышло время на задание, 330 с`);
+    continue;
+  }
   await db.query("UPDATE video_jobs SET done_at = now() WHERE id = $1", [job.id]);
   say(`видео ${job.id} готово`);
-  current = null;
 }
 say("выхожу");
 process.exit(0);

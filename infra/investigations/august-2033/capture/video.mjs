@@ -1,6 +1,9 @@
 // Съёмка дела video-not-ready.
-//   node capture/video.mjs real|smoke <куда писать> [мир] [номер подсети]
+//   node capture/video.mjs real|smoke|world <куда писать> [мир] [номер подсети]
 // real — четверг, 11 августа 2033 года, с 16:00 до 18:45, без сжатия. smoke — один круг за две минуты, ожидание укорочено.
+// cure — тот же «Ключ», но через две минуты после загрузки длинного ролика наименьшее число копий поднимают до одной.
+// cure-late — наименьшее число поднимают, когда копий уже ноль: успеет ли совет, если опоздать.
+// world — короткий ролик и длинный, семнадцать минут: верная причина выключена, включена чужая.
 import { resolve } from "node:path";
 import { every, sleep, stand } from "./stand.mjs";
 
@@ -12,12 +15,16 @@ const DAY = [
 ];
 const SCENES = {
   real: { minutes: 165, window: 300, jobs: DAY },
+  world: { minutes: 17, window: 300, jobs: [[0.1, 58, 88], [2, 544, 836]] },
+  cure: { minutes: 18, window: 300, cure: 4, jobs: [[0.1, 58, 88], [2, 544, 836]] },
+  "cure-late": { minutes: 24, window: 300, late: true, jobs: [[0.1, 58, 88], [2, 544, 836]] },
   smoke: { minutes: 2.2, window: 15, jobs: [[0.02, 200, 310]] },
 };
 const [name, to, world = "real", net = "21"] = process.argv.slice(2);
 const scene = SCENES[name];
 if (!scene || !to) throw new Error("Нужны прогон (real или smoke) и папка");
-const s = stand({ project: `zubrilka-s21c-video${world === "real" ? "" : `-${world}`}`, subnet: `198.19.${net}.0/24`, out: resolve(to, `video-${name}${world === "real" ? "" : `-${world}`}`) });
+const tag = name.startsWith("cure") ? `-${name}` : world === "real" ? "" : `-${world}`;
+const s = stand({ project: `zubrilka-s21c-video${tag}`, subnet: `198.19.${net}.0/24`, out: resolve(to, `video-${name}${name.startsWith("cure") ? "" : tag}`) });
 
 await s.start();
 s.apply("video.yaml", { WINDOW: scene.window, WORLD: world });
@@ -52,6 +59,15 @@ for (const [minute, seconds, megabytes] of scene.jobs) {
   await sleep(Math.max(0, began + minute * 60_000 - Date.now()));
   s.sql(`INSERT INTO video_jobs (id, flat_id, seconds, megabytes) VALUES (${id}, ${1000 + (id * 7919) % 20000}, ${seconds}, ${megabytes})`);
   id += 1;
+}
+if (scene.cure) {
+  await sleep(Math.max(0, began + scene.cure * 60_000 - Date.now()));
+  s.kubectl("patch", "hpa", "video", "-p", '{"spec":{"minReplicas":1}}');
+}
+if (scene.late) {
+  while ((await s.later(["kubectl", "get", "deploy", "video", "-o", "jsonpath={.spec.replicas}"])).trim() !== "0") await sleep(1000);
+  s.kubectl("patch", "hpa", "video", "-p", '{"spec":{"minReplicas":1}}');
+  s.save("patched.txt", new Date().toISOString());
 }
 await sleep(Math.max(0, began + scene.minutes * 60_000 - Date.now()));
 

@@ -1,25 +1,30 @@
 // Съёмка дела dates-slow.
 //   node capture/dates.mjs real|smoke|world <куда писать> [мир] [номер подсети]
 // real — пятница, 19 августа 2033 года, с 17:20 до 19:20, без сжатия; последний час «Календарь» занимает четыре ядра и больше.
-// smoke — минута с одной копией и двумя: занято одно ядро. world — сразу вечер, семь минут.
+// smoke — минута с одной копией и двумя: занято одно ядро. world — короткий вечер, девять минут.
+// cure — он же, но через сто секунд после удвоения заменяют по очереди копии сервера или «Календаря». Перед наплывом
+// нужно тихое время: если гости пришли раньше, чем проснулись все копии, соединения достаются первой.
 import { resolve } from "node:path";
 import { every, sleep, stand } from "./stand.mjs";
 
 const SCENES = {
   // Гостей в секунду: днём мало, с шести вечера растёт, с половины седьмого больше, чем успевают четыре копии.
   real: { from: 4, to: 8, boot: 50, scaleAt: 90 * 60, seconds: 120 * 60, plan: [[0, 12], [2400, 14], [3900, 62], [4500, 77], [7220, 77]] },
+  cure: { from: 4, to: 8, boot: 50, scaleAt: 260, cure: 360, seconds: 640, plan: [[0, 12], [100, 12], [140, 77], [650, 77]] },
   smoke: { from: 1, to: 2, boot: 5, scaleAt: 20, seconds: 62, plan: [[0, 20], [70, 20]] },
-  world: { from: 4, to: 8, boot: 50, scaleAt: 120, seconds: 420, plan: [[0, 77], [430, 77]] },
+  world: { from: 4, to: 8, boot: 50, scaleAt: 260, seconds: 530, plan: [[0, 12], [100, 12], [140, 77], [540, 77]] },
 };
-const [name, to, world = "real", net = "31"] = process.argv.slice(2);
+const [name, to, given = "real", net = "31"] = process.argv.slice(2);
 const scene = SCENES[name];
 if (!scene || !to) throw new Error("Нужны прогон (real, smoke или world) и папка");
-const tag = world === "real" ? "" : `-${world}`;
-const s = stand({ project: `zubrilka-s21c-dates${tag}`, subnet: `198.19.${net}.0/24`, out: resolve(to, `dates-${name}${tag}`) });
+// У cure вместо мира — чьи копии заменить: server или calendar. limit — никого не заменять, но соединения жить не вечно. Мир там настоящий.
+const world = name === "cure" ? "real" : given;
+const tag = name === "cure" ? `-cure-${given}` : world === "real" ? "" : `-${world}`;
+const s = stand({ project: `zubrilka-s21c-dates${tag}`, subnet: `198.19.${net}.0/24`, out: resolve(to, `dates-${name === "cure" ? tag.slice(1) : `${name}${tag}`}`) });
 
 await s.start();
 s.background(["node", "/app/others.mjs"]);
-s.apply("calendar.yaml", { BOOT: scene.boot, COPIES: scene.from, WORLD: world });
+s.apply("calendar.yaml", { BOOT: scene.boot, COPIES: scene.from, WORLD: world, LINK: given === "limit" ? 100 : 0, LIMITS: world === "throttled" ? "{ cpu: 400m, memory: 1536Mi }" : "{ memory: 1536Mi }" });
 s.ready("calendar", "server");
 s.kubectl("wait", "--for=condition=Available", "apiservice/v1beta1.metrics.k8s.io", "--timeout=90s");
 const began = Date.now();
@@ -38,9 +43,18 @@ const meter = every(name === "smoke" ? 15 : 30, async () => {
   s.append("usage.jsonl", `${JSON.stringify({ at: now, items: usage.items.map((i) => [i.metadata.name, i.containers[0].usage.cpu]) })}\n`);
 });
 
+// Чужие миры: not-listed — Service запомнил прежние адреса; cold — новые копии читают цены десять минут.
+if (world === "not-listed") s.kubectl("patch", "service", "calendar", "--type=json", "-p", '[{"op":"remove","path":"/spec/selector"}]');
+if (world === "cold") s.sql("CREATE TABLE late_copies ()");
+
 await at(scene.scaleAt);
 s.save("scaled.txt", new Date().toISOString());
 s.kubectl("scale", "deployment", "calendar", `--replicas=${scene.to}`);
+if (scene.cure) {
+  await at(scene.cure);
+  s.save("cured.txt", new Date().toISOString());
+  if (given !== "limit") s.kubectl("rollout", "restart", "deployment", given);
+}
 await at(scene.seconds - 12);
 
 // «Сейчас»: всё, что спросил бы дежурный. Вопросы друг от друга не зависят, поэтому задаём их разом, а «руками» — последним.

@@ -12,9 +12,9 @@ spec:
       containers:
         - name: calendar
           image: registry.klyuch.example/calendar:3.4.0
-          env: [{ name: DB_HOST, value: "$DB" }, { name: PROGRAM, value: calendar }, { name: BOOT, value: "$BOOT" }, { name: WORLD, value: "$WORLD" }]
+          env: [{ name: DB_HOST, value: "$DB" }, { name: PROGRAM, value: calendar }, { name: BOOT, value: "$BOOT" }, { name: PER_LINK, value: "$LINK" }, { name: WORLD, value: "$WORLD" }]
           ports: [{ containerPort: 8080 }]
-          resources: { requests: { cpu: 300m, memory: 256Mi }, limits: { memory: 1Gi } }
+          resources: { requests: { cpu: 300m, memory: 1Gi }, limits: $LIMITS }
           startupProbe: { httpGet: { path: /ready, port: 8080 }, periodSeconds: 5, failureThreshold: 24 }
           readinessProbe: { httpGet: { path: /ready, port: 8080 }, periodSeconds: 5, timeoutSeconds: 5, failureThreshold: 2 }
           livenessProbe: { httpGet: { path: /alive, port: 8080 }, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 6 }
@@ -41,6 +41,7 @@ spec:
           ports: [{ containerPort: 8080 }]
           resources: { requests: { cpu: 500m, memory: 256Mi }, limits: { memory: 640Mi } }
           readinessProbe: { httpGet: { path: /ready, port: 8080 }, periodSeconds: 5 }
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
 ---
 apiVersion: v1
 kind: Service
