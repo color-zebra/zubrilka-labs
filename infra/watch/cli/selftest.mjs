@@ -1,9 +1,9 @@
 // Самопроверка лаборатории для авторов и CI. Переписывает папку ученика, поэтому запускают её в своём проекте Docker и в своём клоне.
 // Для каждого задания: начало урока и неверные решения не проходят; эталон проходит, и второй раз подряд тоже; другие верные решения проходят.
 // lab selftest 3-1 — один урок, 3-1 2 — одно задание, 3-1 2 10 — эталон десять раз подряд.
-import { checkTask, lessons, loadLesson, prepare, readSolution, seed } from "./check.mjs";
+import { begin as layLesson, checkTask, lessons, loadLesson, prepare, readSolution } from "./check.mjs";
 import { edit } from "./edit.mjs";
-import { FOLDER, layOut } from "./folder.mjs";
+import { FOLDER } from "./folder.mjs";
 import { run, Stop } from "./world.mjs";
 
 /** Ответ — правки файлов строкой или { edit, run }: run — команды в терминале, которые ученик набрал. */
@@ -30,8 +30,7 @@ export async function selftest(only, onlyTask, times) {
     const solutions = tasks.map((task, index) => ({ edit: readSolution(lesson, index + 1), run: task.run }));
     /** Начало урока, прошлые задания решены эталоном. */
     const begin = async (index) => {
-      layOut(lesson, { keep: false });
-      await seed(config);
+      await layLesson(lesson, { keep: false });
       for (let i = 0; i < index; i += 1) await play(solutions[i]);
     };
     const probe = async (task) => {

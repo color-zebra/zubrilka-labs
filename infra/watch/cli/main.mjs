@@ -1,6 +1,6 @@
 // Команда лаборатории: lab <команда> [урок] [задание], в терминале дежурного.
-import { checkTask, demandLesson, doctor, firstError, lessons, loadLesson, prepare, readSolution, seed, settle } from "./check.mjs";
-import { currentLesson, layOut } from "./folder.mjs";
+import { begin, checkTask, demandLesson, doctor, firstError, lessons, loadLesson, prepare, readSolution, settle } from "./check.mjs";
+import { currentLesson } from "./folder.mjs";
 import { calm, door, logs, PROGRAMS, Stop } from "./world.mjs";
 
 const HELP = `Команды лаборатории:
@@ -26,9 +26,8 @@ function getTask({ tasks }, value) {
 async function start(lesson) {
   await doctor();
   const config = await loadLesson(lesson);
-  const kept = layOut(lesson);
+  const kept = await begin(lesson);
   if (kept) console.log(`Прежние файлы лежат в ~/breakfast/${kept}.`);
-  await seed(config);
   await settle();
   await calm();
   console.log(`Урок ${lesson} «${config.title}» готов.${config.ready ? `\n${config.ready}` : ""}`);

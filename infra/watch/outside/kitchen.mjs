@@ -19,11 +19,14 @@ async function places() {
   if (blinks > 0) { blinks -= 1; return { status: 503, json: { error: "кухня моргнула" } }; }
   return { json: { left: 100 } };
 }
-function breakfast({ body, span }) {
+async function breakfast({ body, span }) {
+  if (!body.room || !body.dish) return { status: 400, json: { error: "не понять, что и куда везти" } };
   span.set({ order: body.order });
   if (refusing && !refused.has(body.order)) { refused.add(body.order); return { status: 503, json: { error: "кухня занята" } }; }
   breakfasts.push(body);
   appendFileSync(BOOK, `${JSON.stringify(body)}\n`);
+  // Завтрак уже записан, а ответ ещё в пути.
+  if (slow > 40) await sleep(slow);
   return { status: 201, json: {} };
 }
 serve({ "GET /places/:customer": places, "POST /breakfasts": breakfast });

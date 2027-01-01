@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { CODE, print, TRACES } from "../outside/files.mjs";
-import { currentLesson, fixLineEnds, FOLDER } from "./folder.mjs";
+import { currentLesson, fixLineEnds, FOLDER, layOut } from "./folder.mjs";
 import { calm, door, forgetUndo, LAB, PROGRAMS, run, sql, Stop, until } from "./world.mjs";
 
 export const lessons = readdirSync(`${LAB}/lessons`).filter((name) => /^3-\d$/.test(name)).sort();
@@ -24,8 +24,22 @@ export function demandLesson(lesson) {
   if (missing) throw new Stop(`В папке ~/breakfast нет ${missing}.mjs. Вернуть урок к началу: lab start ${lesson}. Ваши файлы останутся в папке old.`);
 }
 
-/** База и папка в том виде, с которого начинается урок. */
-export async function seed({ seed: extra } = {}) {
+/**
+ * Урок с начала: файлы, база, кухня. Программы на это время стоят, иначе они успеют поработать с новой базой по старым файлам.
+ * Возвращает папку, куда отложены прежние файлы, или null.
+ */
+export async function begin(lesson, options) {
+  await Promise.all(PROGRAMS.map((name) => door(name, "/stop")));
+  try {
+    const kept = layOut(lesson, options);
+    await seed(await loadLesson(lesson));
+    return kept;
+  } finally {
+    await Promise.all(PROGRAMS.map((name) => door(name, "/start")));
+  }
+}
+
+async function seed({ seed: extra } = {}) {
   forgetUndo();
   await door("base", "/start");
   if (!(await until(async () => (await door("base")).ready, 20_000, 200))) throw new Stop("База не поднимается: docker compose logs --tail 30 base");

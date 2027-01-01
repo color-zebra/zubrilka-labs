@@ -17,7 +17,7 @@ export function parse(text) {
   for (const line of text.split("\n")) {
     if (line.startsWith("#")) continue;
     if (!line.trim()) hunk = null;
-    else if (/^[\w./-]+\.(mjs|ya?ml|sh|sql|txt)$/.test(line)) { file = line.trim(); hunk = null; }
+    else if (/^[\w./-]+\.(mjs|json|ya?ml|sh|sql|txt)$/.test(line)) { file = line.trim(); hunk = null; }
     else {
       if (!file) throw new Error(`Правка без имени файла: ${line}`);
       if (!hunk) edits.push(hunk = { file, lines: [] });

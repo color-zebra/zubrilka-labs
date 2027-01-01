@@ -1,0 +1,13 @@
+# Всё, что ниже второй строки, — пожелание: его может не быть, и в нём самом бывают переносы.
+courier.mjs
+-  const lines = ticket.split("\n");
+-  if (lines.length !== 2) throw new Error(`в задании строк: ${lines.length}, а должно быть две`);
+-  const [room, dish] = lines;
++  const [room, dish, ...wish] = ticket.split("\n");
+   if (!room || !dish) throw new Error("в задании нет апартамента или блюда");
+-  return { room, dish };
++  return { room, dish, wish: wish.join("\n") };
+
+switches.json
+-  "wishes": false
++  "wishes": true
