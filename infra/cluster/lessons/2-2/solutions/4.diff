@@ -1,0 +1,5 @@
+# Вход отдаёт /cart службе с именем, которого в кластере нет. Чарт завёл её под именем cart.
+manifests/ingress.yaml
+               service:
+-                name: shopping-cart
++                name: cart

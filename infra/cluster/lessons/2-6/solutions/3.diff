@@ -1,0 +1,31 @@
+# Новый файл. У каждой программы, без которой нет страницы, выселять можно только по одной копии.
+manifests/budget.yaml
++apiVersion: policy/v1
++kind: PodDisruptionBudget
++metadata:
++  name: site
++spec:
++  maxUnavailable: 1
++  selector:
++    matchLabels:
++      app: site
++---
++apiVersion: policy/v1
++kind: PodDisruptionBudget
++metadata:
++  name: api
++spec:
++  maxUnavailable: 1
++  selector:
++    matchLabels:
++      app: api
++---
++apiVersion: policy/v1
++kind: PodDisruptionBudget
++metadata:
++  name: price
++spec:
++  maxUnavailable: 1
++  selector:
++    matchLabels:
++      app: price

@@ -1,0 +1,6 @@
+# Проверка живости стучится в /health, а такого адреса у программы нет. Она отвечает на /alive.
+manifests/site.yaml
+             httpGet:
+-              path: /health
++              path: /alive
+               port: 8080

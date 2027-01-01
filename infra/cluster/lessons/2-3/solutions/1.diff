@@ -1,0 +1,4 @@
+# Версии 2.4 на складе нет. Есть 2.4.0, она записана в versions.txt.
+manifests/site.yaml
+-          image: registry.tours.example/site:2.4
++          image: registry.tours.example/site:2.4.0

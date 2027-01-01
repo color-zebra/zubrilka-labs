@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tours-settings
+data:
+  CURRENCY: "₸"
+  DISCOUNT: "10"
+  API_URL: "http://api"
+  PRICE_URL: "http://price"
+  CART_URL: "http://cart"
+  PHONES_URL: "http://phones.outside"
+  BASE_HOST: "base.outside"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: base-password
+data:
+  BASE_PASSWORD: bm92eWotcHJpYm95Cg==

@@ -1,0 +1,13 @@
+base 1.0.0
+site 2.3.0
+site 2.4.0
+site 2.5.0
+api 1.8.0
+api 1.9.0
+api 1.10.0
+price 3.1.0
+price 3.2.0
+price 3.3.0
+price 3.4.0
+sms 1.2.0
+cart 4.0.2

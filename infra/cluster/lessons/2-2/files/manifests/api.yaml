@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+        part-of: tours
+    spec:
+      containers:
+        - name: api
+          image: registry.tours.example/api:1.8.0
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: tours-settings
+            - secretRef:
+                name: base-password
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+            periodSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /alive
+              port: 8080
+            periodSeconds: 2
+            failureThreshold: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+spec:
+  selector:
+    app: tours-api
+  ports:
+    - port: 80
+      targetPort: 8080

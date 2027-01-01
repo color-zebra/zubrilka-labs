@@ -1,0 +1,4 @@
+# Ключ --set главнее файла значений. Пока он здесь, что ни напиши в cart-values.yaml, будет 24.
+deploy.sh
+-helm upgrade --install cart ./cart -f cart-values.yaml --set keepHours=24
++helm upgrade --install cart ./cart -f cart-values.yaml

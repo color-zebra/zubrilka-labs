@@ -1,0 +1,41 @@
+# «Ключ» в марте 2032 года: база, исполнители и чужие сервисы, в которые они ходят. Запускают capture/letters.mjs и capture/refunds.mjs.
+# Имя проекта и подсеть свои: ни практикум, ни другие стенды он не трогает. Порты наружу не открыты.
+name: zubrilka-s14c
+x-clock: &clock
+  LD_PRELOAD: /usr/lib/faketime.so
+  FAKETIME: "${CLOCK:-+0s}"
+  FAKETIME_DONT_FAKE_MONOTONIC: "1"
+  TZ: Europe/Moscow
+  WORLD: "${WORLD:-real}"
+  SCENE: "${SCENE:-}"
+x-machine: &machine
+  image: zubrilka-s14c
+  pull_policy: never
+  init: true
+  stop_grace_period: 2s
+  environment: *clock
+  volumes: [".:/stand:ro", "${OUT:-./out}:/out"]
+
+services:
+  postgres:
+    image: zubrilka-s14c-base
+    user: postgres # от root база перезапускает себя сама, и общая память libfaketime остаётся чужой
+    pull_policy: never
+    command: postgres -c fsync=off -c synchronous_commit=off -c shared_buffers=128MB
+    shm_size: 128m
+    environment: { <<: *clock, POSTGRES_PASSWORD: postgres, POSTGRES_DB: klyuch }
+    volumes: ["data:/var/lib/postgresql", "./${FOLDER:-letters}/init.sql:/docker-entrypoint-initdb.d/init.sql:ro"]
+    healthcheck: { test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], interval: 1s, timeout: 3s, retries: 25 }
+  # Дело о письмах
+  boxes: { <<: *machine, profiles: [letters], hostname: boxes, command: ["node", "/stand/letters/boxes.mjs"] }
+  stary: { <<: *machine, profiles: [letters], hostname: stary, command: ["node", "/stand/letters/stary.mjs"] }
+  letters-1: { <<: *machine, profiles: [letters], hostname: letters-1, command: ["node", "/stand/letters/worker.mjs"] }
+  shop: { <<: *machine, profiles: [letters], hostname: server-1, command: ["node", "/stand/letters/shop.mjs"] }
+  # Дело о возвратах
+  bank: { <<: *machine, profiles: [refunds], hostname: bank, command: ["node", "/stand/refunds/bank.mjs"] }
+  refunds-1: { <<: *machine, profiles: [refunds], hostname: refunds-1, command: ["node", "/stand/refunds/worker.mjs"] }
+  cancels: { <<: *machine, profiles: [refunds], hostname: server-1, command: ["node", "/stand/refunds/shop.mjs"] }
+
+volumes: { data: {} }
+networks:
+  default: { ipam: { config: [{ subnet: "${SUBNET:-198.18.14.0/24}" }] } }

@@ -1,0 +1,15 @@
+# Базы хватает на 50 соединений, копия берёт пять. Шесть копий — тридцать, и остаётся место на выкатку.
+manifests/scaling.yaml
+-  maxReplicas: 20
++  maxReplicas: 6
+
+# Лишних копий на время замены не заводим: старая ушла, на её место встала новая.
+manifests/api.yaml
+   name: api
+ spec:
++  strategy:
++    rollingUpdate:
++      maxSurge: 0
++      maxUnavailable: 1
+   selector:
+     matchLabels:

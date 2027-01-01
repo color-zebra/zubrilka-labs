@@ -1,0 +1,9 @@
+# Новая версия просыпается двадцать секунд, а живость терпит десять. На запуск — отдельное терпение, до минуты.
+manifests/site.yaml
++          startupProbe:
++            httpGet:
++              path: /alive
++              port: 8080
++            periodSeconds: 2
++            failureThreshold: 30
+           livenessProbe:

@@ -15,7 +15,7 @@ const course = readFileSync(courseFile, "utf8").replaceAll("\r\n", "\n").split("
 const lessons = course.split(/^ {2}- id: /m).slice(1);
 
 /** Как подписан код в уроке, если эталон лежит в файле с таким расширением. */
-const LANGUAGES = { sql: "sql", sh: "bash", ts: "ts", js: "js", mjs: "js", redis: "text", py: "python" };
+const LANGUAGES = { sql: "sql", sh: "bash", ts: "ts", js: "js", mjs: "js", redis: "text", py: "python", diff: "text" };
 
 /** Текст каждого спойлера «Решение», по порядку заданий. */
 function readSolutions(lesson) {

@@ -1,0 +1,5 @@
+# Программа слушает порт 8080, а Service стучится в 3000.
+manifests/price.yaml
+     - port: 80
+-      targetPort: 3000
++      targetPort: 8080

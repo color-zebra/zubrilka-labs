@@ -1,0 +1,9 @@
+# Готовность спрашивала чужой адрес, которого больше нет. Спрашивать нужно саму программу.
+manifests/sms.yaml
+           readinessProbe:
+             httpGet:
+-              host: status.studio.example
+-              path: /sms
+-              port: 80
++              path: /ready
++              port: 8080

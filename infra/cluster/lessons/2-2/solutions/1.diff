@@ -1,0 +1,5 @@
+# Service ищет копии с меткой app: tours-api, а у копий метка app: api. Не нашёл никого.
+manifests/api.yaml
+   selector:
+-    app: tours-api
++    app: api

@@ -1,0 +1,4 @@
+# Программа ждёт настройку CURRENCY, а в файле лежит CURRENCY_CODE.
+manifests/settings.yaml
+-  CURRENCY_CODE: "KZT"
++  CURRENCY: "₸"

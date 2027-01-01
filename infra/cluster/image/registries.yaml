@@ -1,0 +1,4 @@
+# Любой образ — только со склада на ноутбуке. Чего там нет, того нет: в интернет кластер не ходит.
+mirrors:
+  docker.io: { endpoint: ["http://laptop:5000"] }
+  registry.tours.example: { endpoint: ["http://laptop:5000"] }

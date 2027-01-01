@@ -1,0 +1,90 @@
+name: Поломки в Kubernetes
+
+on:
+  push:
+    paths: [infra/cluster/**, .github/workflows/cluster.yml]
+  pull_request:
+    paths: [infra/cluster/**, .github/workflows/cluster.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cluster-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  selftest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        lessons: ["2-1", "2-2", "2-3", "2-4", "2-5", "2-6"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    defaults:
+      run:
+        working-directory: infra/cluster
+    steps:
+      - uses: actions/checkout@v7
+      - name: Поднять кластер
+        run: docker compose up -d
+      - name: Эталоны, другие верные решения и неверные
+        run: |
+          for lesson in ${{ matrix.lessons }}; do
+            docker compose exec -T -e LAB_VERBOSE=1 laptop lab selftest $lesson 2>&1 | tee -a /tmp/selftest.txt
+            test "${PIPESTATUS[0]}" = 0 || echo $lesson >>/tmp/failed.txt
+          done
+          test ! -e /tmp/failed.txt
+      # Журнал задания виден только после входа, а примечания — всем.
+      - name: Что вышло
+        if: always()
+        run: |
+          docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' >/tmp/said.txt
+          grep -E '^Проверок' /tmp/selftest.txt >>/tmp/said.txt || echo "Самопроверка не дошла до конца" >>/tmp/said.txt
+          grep -A 8 '^ПЛОХО' /tmp/selftest.txt | head -c 3000 >>/tmp/said.txt || true
+          echo "::notice::$(sed 's/%/%25/g' /tmp/said.txt | awk '{printf "%s%%0A", $0}')"
+      - name: Журнал кластера
+        if: failure()
+        run: docker compose ps -a && docker compose logs --tail 80 cluster
+  student:
+    # Путь ученика: как в README, файлы правит на своём компьютере и без sudo.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: infra/cluster
+    steps:
+      - uses: actions/checkout@v7
+      - name: Урок, правка файла и остановка на ночь
+        run: |
+          exec > >(tee /tmp/student.txt) 2>&1
+          set -x
+          lab() { docker compose exec -T laptop lab "$@"; }
+          docker compose up -d
+          lab start 2-1
+          if lab check 2-1 2; then exit 1; fi
+          sed -i 's/CURRENCY_CODE: "KZT"/CURRENCY: "₸"/' tours/manifests/settings.yaml
+          # Редактор с концами строк Windows.
+          sed -i 's/$/\r/' tours/deploy.sh tours/manifests/settings.yaml
+          lab check 2-1 2 | tee /tmp/said
+          grep -q 'концами строк Windows' /tmp/said
+          docker compose exec -T laptop ./deploy.sh
+          curl --fail --silent http://localhost:54900 | grep '6000 ₸'
+          docker compose stop
+          docker compose up -d
+          lab check 2-1 2
+          lab start 2-1
+          ls tours/old/*/manifests/settings.yaml
+          echo "# моя пометка" >>tours/deploy.sh
+          rm -r tours/old
+      - name: Каждая правка из решений находит своё место
+        run: docker compose exec -T -e LAB_TOURS=/tmp/dry laptop node /usr/lib/lab/cli/dry.mjs
+      - name: На чём остановились
+        if: failure()
+        run: echo "::error::$(tail -n 25 /tmp/student.txt | head -c 3500 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
