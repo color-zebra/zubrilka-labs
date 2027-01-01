@@ -28,11 +28,12 @@ export function serve(routes, { after } = {}) {
       for (const [key, value] of Object.entries(found.pattern.exec(url.pathname).groups ?? {})) request.params[key] = decodeURIComponent(value);
       request.body = await readBody(incoming);
       answer = await found.handler(request);
-      if (answer.status >= 500) span.fail(answer.error ?? `ответ ${answer.status}`);
     } catch (error) {
-      log.error(error.message, { where: found.route, stack: error.stack });
-      span.fail(error);
-      answer = { status: 500, json: { error: error.message } };
+      answer = { status: 500, json: { error: error.message }, error: error.message, stack: error.stack };
+    }
+    if (answer.status >= 500) {
+      log.error(answer.error ?? `ответ ${answer.status}`, { where: found.route, stack: answer.stack, trace_id: span.traceId });
+      span.fail(answer.error ?? `ответ ${answer.status}`);
     }
     span.end();
     send(response, answer);
@@ -42,17 +43,24 @@ export function serve(routes, { after } = {}) {
 
 /** Запрос к соседу. Не бросает ошибок: не дождались или не соединились — status 0 и error с объяснением. */
 export async function ask(url, { method = "GET", body, span, wait = 1000 } = {}) {
+  // Сам вопрос — тоже отрезок трассы: видно, сколько ждали соседа.
+  const question = startSpan(`${method} ${new URL(url).host}`, span?.traceparent, 3);
   try {
     const response = await fetch(url, {
       method,
-      headers: { "content-type": "application/json", ...(span && { traceparent: span.traceparent }) },
+      headers: { "content-type": "application/json", traceparent: question.traceparent },
       body: body && JSON.stringify(body),
       signal: AbortSignal.timeout(wait),
     });
     const text = await response.text();
+    if (response.status >= 500) question.fail(`ответ ${response.status}`);
     return { status: response.status, json: text ? JSON.parse(text) : null };
   } catch (error) {
-    return { status: 0, json: null, error: error.name === "TimeoutError" ? `${url} не ответил за ${wait} мс` : `${url}: ${error.cause?.code ?? error.message}` };
+    const problem = error.name === "TimeoutError" ? `${url} не ответил за ${wait} мс` : `${url}: ${error.cause?.code ?? error.message}`;
+    question.fail(problem);
+    return { status: 0, json: null, error: problem };
+  } finally {
+    question.end();
   }
 }
 

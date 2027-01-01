@@ -9,9 +9,9 @@ const now = () => String(BigInt(Math.round((performance.timeOrigin + performance
 const attribute = ([key, value]) => ({ key, value: { stringValue: String(value) } });
 let ready = [];
 
-export function startSpan(name, parent) {
+export function startSpan(name, parent, kind = 2) {
   const [, traceId, parentSpanId] = /^00-([0-9a-f]{32})-([0-9a-f]{16})-/.exec(parent ?? "") ?? [];
-  const span = { traceId: traceId ?? id(16), spanId: id(8), parentSpanId, name, kind: 2, startTimeUnixNano: now(), attributes: [], status: { code: 1 } };
+  const span = { traceId: traceId ?? id(16), spanId: id(8), parentSpanId, name, kind, startTimeUnixNano: now(), attributes: [], status: { code: 1 } };
   return {
     traceId: span.traceId,
     /** Эту строку передают дальше, чтобы следующая программа продолжила ту же трассу. */

@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
-import { CODE, FOLDER, print, TRACES } from "./files.mjs";
+import { CODE, FOLDER, print, stamp, TRACES } from "./files.mjs";
 import { ship } from "./ship.mjs";
 
 const name = process.argv[2];
@@ -19,7 +19,8 @@ const { command, fits, main } = {
 
 let child = null;
 let wanted = true;
-let loaded = "";
+let loaded = ""; // отпечаток файлов, с которыми запущена программа
+let seen = ""; // и время, когда их сохраняли
 let said = "";
 let lastWords = ""; // что сказала программа, когда упала в прошлый раз
 let restarts = 0;
@@ -29,7 +30,10 @@ let faults = [];
 
 function up() {
   clearTimeout(timer);
-  if (child || !wanted || (main && !existsSync(`${FOLDER}/${main}`))) return;
+  if (child || !wanted) return;
+  seen = fits ? stamp(fits) : "";
+  loaded = "";
+  if (main && !existsSync(`${FOLDER}/${main}`)) return;
   loaded = fits ? print(fits) : "";
   said = "";
   const began = Date.now();
@@ -57,7 +61,8 @@ function down(signal = "SIGTERM") {
   child = null;
   if (!old || old.exitCode !== null) return Promise.resolve();
   return new Promise((done) => {
-    const hurry = setTimeout(() => old.kill(name === "base" ? "SIGQUIT" : "SIGKILL"), 10_000);
+    // Jaeger при остановке ждёт, пока закроют все соединения. Базе нужно дописать своё, остальным ждать нечего.
+    const hurry = setTimeout(() => old.kill(name === "base" ? "SIGQUIT" : "SIGKILL"), name === "base" ? 10_000 : 1000);
     old.on("close", () => { clearTimeout(hurry); done(); });
     old.kill(signal);
   });
@@ -67,8 +72,8 @@ up();
 let changing = false;
 setInterval(async () => {
   if (!fits || changing) return;
-  const now = print(fits);
-  if (now === loaded || now === "") return;
+  const now = stamp(fits);
+  if (now === seen || now === "") return;
   changing = true;
   await down();
   falls = 0;
@@ -83,7 +88,7 @@ const open = (port) => new Promise((done) => {
 const readBody = async (request) => { let text = ""; for await (const chunk of request) text += chunk; return text; };
 
 // Дверь. Гостю и дежурному она не нужна.
-const PORTS = { base: 5432, jaeger: 16686 };
+const PORTS = { base: 5432, jaeger: 16686 }; // сторож для них не посредник
 http.createServer(async (request, response) => {
   const say = (body) => { response.setHeader("content-type", "application/json"); response.end(JSON.stringify(body)); };
   const body = await readBody(request);

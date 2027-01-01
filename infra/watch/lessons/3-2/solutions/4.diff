@@ -1,0 +1,14 @@
+lib/http.mjs
+-      log.error(answer.error ?? `ответ ${answer.status}`, { where: found.route, stack: answer.stack });
++      log.error(answer.error ?? `ответ ${answer.status}`, { where: found.route, stack: answer.stack, trace_id: span.traceId });
+
+orders.mjs
+-  log.info("заказ записан", { customer, order: id });
++  log.info("заказ записан", { customer, order: id, trace_id: span.traceId });
+
+courier.mjs
+-      log.info("кухня взяла заказ", { customer: job.customer, order: job.order });
++      log.info("кухня взяла заказ", { customer: job.customer, order: job.order, trace_id: span.traceId });
+
+-      log.error("кухня не взяла заказ", { customer: job.customer, order: job.order, error: error ?? status });
++      log.error("кухня не взяла заказ", { customer: job.customer, order: job.order, error: error ?? status, trace_id: span.traceId });

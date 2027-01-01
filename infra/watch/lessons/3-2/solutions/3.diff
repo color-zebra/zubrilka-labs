@@ -1,0 +1,11 @@
+# Ошибки храним все, из остальных — пять из ста.
+traces.yaml
++      - name: errors
++        type: status_code
++        status_code:
++          status_codes: [ERROR]
+       - name: some
+         type: probabilistic
+         probabilistic:
+-          sampling_percentage: 100
++          sampling_percentage: 5

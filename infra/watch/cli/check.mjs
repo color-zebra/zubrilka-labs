@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { CODE, print } from "../outside/files.mjs";
+import { CODE, print, TRACES } from "../outside/files.mjs";
 import { currentLesson, fixLineEnds, FOLDER } from "./folder.mjs";
 import { calm, door, forgetUndo, LAB, PROGRAMS, run, sql, Stop, until } from "./world.mjs";
 
@@ -30,7 +30,7 @@ export async function seed({ seed: extra } = {}) {
   await door("base", "/start");
   if (!(await until(async () => (await door("base")).ready, 20_000, 200))) throw new Stop("База не поднимается: docker compose logs --tail 30 base");
   const { code, err } = await until(async () => {
-    const made = await run("psql", ["-qX", "-v", "ON_ERROR_STOP=1", "-f", `${LAB}/outside/seed.sql`, ...(extra ? ["-c", extra] : [])], { env: { ...process.env, PGOPTIONS: "-c client_min_messages=warning" } });
+    const made = await run("psql", ["-qX1", "-v", "ON_ERROR_STOP=1", "-f", `${LAB}/outside/seed.sql`, ...(extra ? ["-c", extra] : [])], { env: { ...process.env, PGOPTIONS: "-c client_min_messages=warning" } });
     return made.code === 0 || !/starting up|not yet accepting/.test(made.err) ? made : null;
   }, 15_000) ?? { code: 1, err: "база всё ещё запускается" };
   if (code !== 0) throw new Error(`Не получилось наполнить базу: ${err}`);
@@ -39,22 +39,23 @@ export async function seed({ seed: extra } = {}) {
 
 /** Программы перечитали сохранённые файлы и отвечают. */
 export async function settle() {
-  const saved = print(CODE);
+  const saved = (name) => print(name === "jaeger" ? TRACES : CODE);
+  const all = [...PROGRAMS, "jaeger"];
   const states = {};
   const ready = await until(async () => {
-    for (const name of PROGRAMS) states[name] = await door(name);
+    for (const name of all) states[name] = await door(name);
     // Упала уже дважды подряд — ждать нечего.
-    return PROGRAMS.every((name) => states[name].loaded === saved && (states[name].ready || states[name].falls > 1));
+    return all.every((name) => states[name].loaded === saved(name) && (states[name].ready || states[name].falls > 1));
   }, 12_000, 200);
-  if (ready && PROGRAMS.every((name) => states[name].ready)) return;
-  const broken = PROGRAMS.filter((name) => !states[name].ready);
+  if (ready && all.every((name) => states[name].ready)) return;
+  const broken = all.filter((name) => !states[name].ready);
   const [first] = broken;
   if (!first) throw new Stop("Программы не успели перезапуститься. Попробуйте ещё раз.");
   throw new Stop(`Не запускается ${broken.join(", ")}:\n\n${firstError(states[first].said)}\n`);
 }
 /** Из ошибки Node — место и суть, без внутренностей. */
-export const firstError = (said) => said.split("\n").filter((line) => line.trim() && !/^\s+at |^Node\.js v|node:internal/.test(line)).slice(0, 6)
-  .map((line) => `  ${line.replace("file:///home/duty/breakfast/", "")}`).join("\n") || "  программа ничего не сказала";
+export const firstError = (said) => said.split("\n").filter((line) => line.trim() && !/^\s+at |^Node\.js v|node:internal|^Error: .*pipelines|\t(error|warn|info)\t|application version/.test(line)).slice(0, 6)
+  .map((line) => `  ${line.replace("file:///home/duty/breakfast/", "").replace(/^\d{4}\/\d\d\/\d\d [\d:]+ /, "")}`).join("\n") || "  программа ничего не сказала";
 
 /** Перед проверкой. */
 export async function prepare(say = () => {}) {

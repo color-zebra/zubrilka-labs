@@ -1,0 +1,13 @@
+# Номер трассы едет вместе с заданием, в той же строке базы: у каждого заказа он свой.
+orders.mjs
+-    await sql`insert into jobs (order_id) values (${order.id})`;
++    await sql`insert into jobs (order_id, traceparent) values (${order.id}, ${span.traceparent})`;
+
+courier.mjs
+-      select jobs.id, orders.id as order, customer, room, dish, day::text
++      select jobs.id, jobs.traceparent, orders.id as order, customer, room, dish, day::text
+
+-    const { id, ...breakfast } = job;
+-    const span = startSpan("отвезти на кухню");
++    const { id, traceparent, ...breakfast } = job;
++    const span = startSpan("отвезти на кухню", traceparent);

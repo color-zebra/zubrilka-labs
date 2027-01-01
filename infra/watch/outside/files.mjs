@@ -1,6 +1,6 @@
 // Какие файлы ученика читает программа и отпечаток их содержимого: по нему видно, запущено ли то, что сохранено.
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 
 export const FOLDER = process.env.LAB_FOLDER ?? "/home/duty/breakfast";
 
@@ -24,6 +24,15 @@ export function print(fits) {
     return createHash("sha1").update(files.map((file) => `${file}\0${readFileSync(`${FOLDER}/${file}`, "utf8")}`).join("\0")).digest("hex");
   } catch {
     return ""; // Файл как раз переписывают: посмотрим в следующий раз.
+  }
+}
+
+/** Когда эти файлы сохраняли. Содержимого мало: файл могли изменить и вернуть, пока программа его читала. */
+export function stamp(fits) {
+  try {
+    return list().filter(fits).map((file) => `${file} ${statSync(`${FOLDER}/${file}`).mtimeMs}`).join("\n");
+  } catch {
+    return "";
   }
 }
 

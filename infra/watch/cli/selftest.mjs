@@ -8,7 +8,7 @@ import { run, Stop } from "./world.mjs";
 
 /** Ответ — правки файлов строкой или { edit, run }: run — команды в терминале, которые ученик набрал. */
 async function play(answer) {
-  edit(typeof answer === "string" ? answer : (answer.edit ?? ""));
+  edit(answer.edit ?? "");
   if (!answer.run) return;
   const { code, err } = await run("bash", ["-c", answer.run], { cwd: FOLDER });
   if (code !== 0) throw new Error(`Команда ответа не выполнилась: ${err}`);

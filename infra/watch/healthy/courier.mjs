@@ -23,9 +23,10 @@ async function takeJob() {
     if (status === 201) {
       await sql`update jobs set done_at = now() where id = ${id}`;
       delivered.inc({ customer: job.customer });
+      log.info("кухня взяла заказ", { customer: job.customer, order: job.order, trace_id: span.traceId });
     } else {
       span.fail(error ?? `ответ ${status}`);
-      log.error("кухня не взяла заказ", { customer: job.customer, order: job.order, error: error ?? status });
+      log.error("кухня не взяла заказ", { customer: job.customer, order: job.order, error: error ?? status, trace_id: span.traceId });
     }
     span.end();
     return status === 201;
