@@ -81,7 +81,9 @@ const popular = scenario.sweep && {
   1: byPopularity(Array.from({ length: 30_000 }, (_, i) => i + 1), (number) => (number <= 2000 ? 0.12 : 1), 0.9),
   2: byPopularity(own, () => 1, 0.7),
 };
-const flatOf = (tenant) => popular?.[tenant]() ?? (tenant === 1 ? 1 + upTo(30_000) : 30_001 + upTo(600));
+/** Изредка приходят по старой ссылке: квартиру хозяин убрал, номера такого больше нет. */
+const stale = () => scenario.stale && random() < scenario.stale && 30_001 + upTo(4000);
+const flatOf = (tenant) => stale() || (popular?.[tenant]() ?? (tenant === 1 ? 1 + upTo(30_000) : 30_001 + upTo(600)));
 
 /** Чья квартира пришла на самом деле. Адрес у каждой свой, цена — нет, поэтому цену сверяем со своей квартирой. */
 const { rows: flats } = await db.query("SELECT tenant_id AS tenant, number, address, city, night_price FROM flats");
@@ -95,7 +97,7 @@ const { rows: ofGavan } = await db.query("SELECT id FROM bookings WHERE tenant_i
 const gavan = new Set(ofGavan.map(({ id }) => id));
 function bookingOf(tenant) {
   if (tenant === 2) return ofGavan[Math.floor(random() ** 1.5 * ofGavan.length)].id;
-  const id = 1_775_000 - Math.floor(random() ** 2.5 * 120_000);
+  const id = 1_775_000 + (scenario.later?.bookings ?? 0) - Math.floor(random() ** 2.5 * 120_000);
   return gavan.has(id) ? bookingOf(tenant) : id;
 }
 const date = (days) => new Date(Date.parse(scenario.from) + (days * 24 + 3) * 3_600_000).toISOString().slice(0, 10);
@@ -155,10 +157,10 @@ async function sweep() {
 
 /** Одни и те же страницы, спрошенные у каждой копии напрямую раз в полминуты. */
 async function probe() {
-  const { at, flats: asked } = scenario.probe;
+  const { at, flats: asked, every = 30, until = scenario.seconds, copies = COPIES } = scenario.probe;
   const out = createWriteStream("/out/probe.jsonl");
-  await Promise.all(COPIES.map(async (copy, i) => {
-    for (let time = start + at * 1000 + i * 1700; time < end; time += 30_000) {
+  await Promise.all(copies.map(async (copy, i) => {
+    for (let time = start + at * 1000 + i * 1700; time < start + until * 1000; time += every * 1000) {
       await sleep(time - Date.now());
       for (const flat of asked) {
         const { t, data, req } = await page(2, flat, { mark: { probe: true }, copy });

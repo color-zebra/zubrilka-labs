@@ -1,11 +1,12 @@
 // Снимает один сценарий: поднимает базу и четыре копии, выкатывает на них свежий выпуск, запускает записывалку и забирает журналы.
 //   node capture/capture.mjs <сценарий> <куда писать>      запуск из папки two-sites
 // Убрать всё за собой: docker compose down -v
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { cpus, freemem } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { ask, rollout } from "./rollout.mjs";
 import { SCENARIOS } from "./scenarios.mjs";
 
@@ -25,14 +26,15 @@ execFileSync("docker", ["compose", "build", "server-1"], { cwd, stdio: "inherit"
 const PREPARE = 75_000;
 const start = Date.now() + PREPARE;
 const clock = Date.parse(scenario.from) - start;
+const around = (env) => ({ ...process.env, CLOCK_SHIFT: String(clock), OUT: out, ...env });
 const compose = (env, ...args) =>
-  execFileSync("docker", ["compose", ...args], { cwd, env: { ...process.env, CLOCK_SHIFT: String(clock), OUT: out, ...env }, encoding: "utf8", maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "ignore"] });
+  execFileSync("docker", ["compose", ...args], { cwd, env: around(env), encoding: "utf8", maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "ignore"] });
 const save = (file, text) => writeFileSync(join(out, file), text);
 
 /** Чем занята машина. Чужие контейнеры — одним числом, без имён. */
 function machine() {
   const rows = execFileSync("docker", ["stats", "--no-stream", "--format", "{{.Name}} {{.CPUPerc}}"], { encoding: "utf8" }).trim().split("\n");
-  const others = rows.filter((row) => !row.startsWith("zubrilka-s12c"));
+  const others = rows.filter((row) => !row.startsWith(process.env.COMPOSE_PROJECT_NAME ?? "zubrilka-s12c"));
   const cpu = others.reduce((sum, row) => sum + Number.parseFloat(row.split(" ")[1]), 0);
   return `${new Date().toISOString()} потоков ${cpus().length}, свободно памяти ${(freemem() / 1e9).toFixed(1)} ГБ; прочие контейнеры: ${others.length}, процессор ${cpu.toFixed(0)} % одного ядра\n`;
 }
@@ -43,6 +45,9 @@ compose({}, "up", "-d", "--wait", "postgres");
 const release = scenario.release ?? 2108;
 const psql = (user, input) => execFileSync("docker", ["compose", "exec", "-T", "postgres", "psql", "-aX", "-U", user, "klyuch"], { cwd, input, encoding: "utf8" });
 if (scenario.shared) psql("postgres", "UPDATE flats SET number = number - 30000 WHERE tenant_id = 2;");
+if (scenario.later) psql("postgres", `UPDATE bookings SET id = id + ${scenario.later.bookings}, created_at = created_at + interval '${scenario.later.days} days', check_in = check_in + ${scenario.later.days}, check_out = check_out + ${scenario.later.days};
+SELECT setval(pg_get_serial_sequence('bookings', 'id'), ${1_775_000 + scenario.later.bookings});
+VACUUM ANALYZE bookings;`);
 const before = Object.fromEntries(copies.map((copy) => [`RELEASE_${copy.at(-1)}`, copy === scenario.held ? "2089" : String(release - 3)]));
 compose(before, "up", "-d", ...copies);
 for (const copy of copies) while (!(await ask(compose, before, copy))) await new Promise((done) => setTimeout(done, 300));
@@ -51,9 +56,14 @@ save("rollout.log", log);
 compose(env, "up", "-d", "--no-deps", "proxy");
 if (Date.now() > start - 20_000) throw new Error("Не успели прогреться: увеличьте PREPARE");
 console.log(`Запись с ${new Date(start).toISOString()}, ${scenario.seconds} с`);
-compose(env, "run", "--rm", "-T", "recorder", "node", "/stand/capture/record.mjs", name, String(start));
+// Дежурный включает в базе журнал запросов и через несколько минут выключает. Часы базы не сдвинуты: разница — в clock.txt.
+save("clock.txt", `${clock}\n`);
+scenario.queries?.forEach((second, off) =>
+  setTimeout(() => psql("postgres", `ALTER SYSTEM SET log_statement = '${off ? "none" : "all"}'; ALTER SYSTEM SET log_line_prefix = '%m %a [%p] '; SELECT pg_reload_conf();`), start + second * 1000 - Date.now()));
+await promisify(execFile)("docker", ["compose", "run", "--rm", "-T", "recorder", "node", "/stand/capture/record.mjs", name, String(start)], { cwd, env: around(env) });
 save("releases.jsonl", `${(await Promise.all(copies.map((copy) => ask(compose, env, copy)))).map((answer) => JSON.stringify(answer)).join("\n")}\n`);
 for (const copy of copies) save(`${copy}.log`, compose(env, "logs", "--no-color", "--no-log-prefix", copy));
+if (scenario.queries) save("postgres.log", compose(env, "logs", "--no-color", "--no-log-prefix", "postgres").split("\n").filter((line) => line.includes(" server-")).join("\n"));
 if (scenario.probe) {
   // Тот же запрос, что в FlatsTable.byNumber, от имени сервера: сначала назвать заказчика, потом спросить квартиру.
   const [flat] = scenario.probe.flats;
