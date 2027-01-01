@@ -5,12 +5,12 @@ import { describe, getJson, kubectl, sleep, step, until, visit } from "../../cli
 const wanted = async (app) => (await getJson(["deployment", app, "-n", "tours"])).spec.replicas;
 const readyOf = async (app) => (await copies(app)).filter(({ ready }) => ready).length;
 /** Ждём, пока готовых копий станет need. Число пишем при каждой перемене. */
-const told = {};
 async function growth(app, need, limit) {
+  let shown;
   return until(async () => {
     const now = await readyOf(app);
-    if (now !== told[app]) step(`  копий ${app}: ${now}`);
-    told[app] = now;
+    if (now !== shown) step(`  копий ${app}: ${now}`);
+    shown = now;
     return now >= need;
   }, limit, 1000);
 }
@@ -197,13 +197,13 @@ manifests/scaling.yaml
         const { refused, peak } = await base("state");
         const count = await readyOf("api");
         const top = (await scalingOf("api"))?.spec.maxReplicas ?? most;
-        if (refused > 0) return `Рабочих копий api — ${count}, а на время замены их ещё больше. Соединений не хватило, и база отказала ${refused} раз: «соединений больше нет».`;
-        if (peak > FOR_API) return `База никому не отказала, но во время замены копий программы заняли ${peak} соединений из 60: рабочих копий ${most}, а вместе с уходящими и новыми их было ${Math.round(peak / connections)}. Бухгалтерии нужно десять, и столько уже не осталось.`;
+        if (refused > 0) return `Рабочих копий api — ${count}, а на время замены их ещё больше. Соединений не хватило, база отвечала «соединений больше нет». Отказов — ${refused}.`;
+        if (peak > FOR_API) return `База никому не отказала, но во время замены копий соединений было занято ${peak} из 60: рабочих копий ${most}, а вместе с уходящими и новыми их было ${Math.round(peak / connections)}. Бухгалтерии нужно десять, и столько уже не осталось.`;
         if (share(during) > 10 && count >= 5) return `Соединений хватило. Но пока копии api заменяли, ошибку увидели ${share(during)} % гостей: работать было почти некому.`;
         if (share(last) > 3) return `Соединений хватило. Но копий api ${count}, и они не справляются: ошибку видят ${share(last)} % гостей.`;
         // Сегодня копий хватило меньше потолка. Завтра гостей придёт больше, и копии дойдут до него.
         const full = peak + Math.max(0, top - most) * connections;
-        if (full > FOR_API) return `Сегодня хватило ${most} копий api, и соединений им достало. Но потолок — ${top}. Придёт гостей побольше, копии дойдут до него и на замене займут ${full} соединений, а можно ${FOR_API}.`;
+        if (full > FOR_API) return `Сегодня копий api набралось ${most}, и соединений хватило. Но потолок — ${top}. Придёт гостей побольше, копии дойдут до него, и на замене понадобится соединений: ${full}. А можно ${FOR_API}.`;
         return null;
       },
       wrong: [
