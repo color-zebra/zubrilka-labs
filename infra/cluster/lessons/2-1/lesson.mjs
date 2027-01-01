@@ -99,7 +99,10 @@ export default {
     },
     {
       async probe() {
-        const { status, text } = await visit("/");
+        // Задание 1 могли ещё не решить. Тогда копии site перезапускаются, и страница открывается не с первого раза.
+        let page;
+        await until(async () => (page = await visit("/")).status === 200, 20_000);
+        const { status, text } = page;
         if (status !== 200) return `Страница не открылась: ${describe({ status })}. Цену не посмотреть, сначала задание 1.`;
         if (text.includes("цена уточняется")) return "На странице вместо цен написано «цена уточняется»: программа price не отвечает.";
         const shown = /Старый город[^<]*— ([^<]+)</.exec(text)?.[1] ?? "ничего";
