@@ -110,12 +110,15 @@ manifests/price.yaml
       note: "Выкатываю site под потоком гостей, это около минуты…",
       async probe() {
         if ((await visit("/")).status !== 200) return "Главная страница не открывается, выкатывать под потоком нечего. Сначала задание 1.";
-        let finished = false;
-        const answers = await crowd("/", 30, async () => {
+        let finished = true;
+        // Изредка вход узнаёт об уходе копий вовремя, и выкатка случайно проходит гладко. Три раза подряд так не везёт.
+        const answers = await crowd("/", 30, async (seen) => {
           await sleep(2000);
-          await kubectl(["rollout", "restart", "deployment", "site"]);
-          finished = (await kubectl(["rollout", "status", "deployment", "site", "--timeout=90s"], { limit: 100 })).code === 0;
-          await sleep(6000);
+          for (let round = 0; round < 3 && finished && seen.every(({ status }) => status === 200); round += 1) {
+            await kubectl(["rollout", "restart", "deployment", "site"]);
+            finished = (await kubectl(["rollout", "status", "deployment", "site", "--timeout=90s"], { limit: 100 })).code === 0;
+            await sleep(6000);
+          }
         });
         if (!finished) return "Мы запустили выкатку site, и за полторы минуты она не закончилась.";
         const bad = answers.filter(({ status }) => status !== 200);
