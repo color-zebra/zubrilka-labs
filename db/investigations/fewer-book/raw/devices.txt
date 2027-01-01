@@ -1,0 +1,19 @@
+-- То же по устройствам: неделя 7–13 октября и неделя 16–22 октября
+WITH robots AS (SELECT browser_id FROM browsers WHERE match(user_agent, 'Headless|Bot'))
+SELECT device, week, countIf(viewed) AS viewers, countIf(viewed AND booked) AS bookers, round(100 * bookers / viewers, 1) AS percent
+FROM (
+  SELECT toDate(time, 'Europe/Moscow') AS day, if(day < '2030-10-15', 'до', 'после') AS week, browser_id, any(device) AS device,
+    max(event = 'view') AS viewed, max(event = 'booking') AS booked
+  FROM events
+  WHERE browser_id NOT IN (SELECT browser_id FROM robots) AND (day BETWEEN '2030-10-07' AND '2030-10-13' OR day BETWEEN '2030-10-16' AND '2030-10-22')
+  GROUP BY day, browser_id
+)
+GROUP BY device, week
+ORDER BY device, week;
+
+┌─device────┬─week──┬─viewers─┬─bookers─┬─percent─┐
+│ компьютер │ до    │   39604 │    7259 │    18.3 │
+│ компьютер │ после │   58373 │    7468 │    12.8 │
+│ телефон   │ до    │   31219 │    5771 │    18.5 │
+│ телефон   │ после │   31560 │    5743 │    18.2 │
+└───────────┴───────┴─────────┴─────────┴─────────┘

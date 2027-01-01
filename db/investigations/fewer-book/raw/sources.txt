@@ -1,0 +1,22 @@
+-- Откуда пришли те, кто открыл квартиру, и сколько из них забронировали
+WITH robots AS (SELECT browser_id FROM browsers WHERE match(user_agent, 'Headless|Bot'))
+SELECT source, week, countIf(viewed) AS viewers, round(100 * countIf(viewed AND booked) / viewers, 1) AS percent
+FROM (
+  SELECT toDate(time, 'Europe/Moscow') AS day, if(day < '2030-10-15', 'до', 'после') AS week, browser_id, max(event = 'view') AS viewed, max(event = 'booking') AS booked
+  FROM events
+  WHERE browser_id NOT IN (SELECT browser_id FROM robots) AND (day BETWEEN '2030-10-07' AND '2030-10-13' OR day BETWEEN '2030-10-16' AND '2030-10-22')
+  GROUP BY day, browser_id
+) AS e JOIN visits AS v ON v.day = e.day AND v.browser_id = e.browser_id
+GROUP BY source, week
+ORDER BY source, week;
+
+┌─source──┬─week──┬─viewers─┬─percent─┐
+│ поиск   │ до    │   31267 │    18.6 │
+│ поиск   │ после │   39934 │    14.5 │
+│ прямой  │ до    │   21784 │    18.3 │
+│ прямой  │ после │   28479 │    14.6 │
+│ реклама │ до    │   12832 │    18.5 │
+│ реклама │ после │   15093 │    15.2 │
+│ соцсети │ до    │    4786 │    17.2 │
+│ соцсети │ после │    6231 │    14.9 │
+└─────────┴───────┴─────────┴─────────┘
