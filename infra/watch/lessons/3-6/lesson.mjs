@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, utimesSync } from "node:fs";
 import { list, recall, remember, shipWal, snapshot, SNAPSHOTS, tryCopy, WAL } from "../../cli/copies.mjs";
 import { FOLDER } from "../../cli/folder.mjs";
 import { breakfasts, door, order, run, sleep, sql, Stop, until } from "../../cli/world.mjs";
@@ -111,7 +111,17 @@ async function tryBackups() {
   const QUERY = "select count(*) || ' ' || max(id) from orders";
   const inLive = async () => { const [{ count, max }] = await sql`select count(*), max(id) from orders`; return `${count} ${max}`; };
   if (!(await order("gavan")).number) return "Завтрак не заказать, проверять копирование не на чем. Посмотрите lab status.";
-  const before = new Set(list(SNAPSHOTS));
+  // Две прошлые ночи: скрипт должен оставить последнюю и убрать ту, что раньше.
+  rmSync(SNAPSHOTS, { recursive: true, force: true });
+  mkdirSync(SNAPSHOTS);
+  const [older, previous] = [2, 1].map((days) => {
+    const night = new Date(Date.now() - days * 86_400_000);
+    const name = `${night.toISOString().slice(0, 10)}_04-00-00`;
+    cpSync(NIGHT, `${SNAPSHOTS}/${name}`, { recursive: true });
+    utimesSync(`${SNAPSHOTS}/${name}`, night, night);
+    return name;
+  });
+  const before = new Set([older, previous]);
   const first = await script("backup.sh");
   if (first.code !== 0) return `backup.sh остановился с ошибкой, код ${first.code}:\n${lines(`${first.out}\n${first.err}`)}`;
   const newest = list(SNAPSHOTS).at(-1);
@@ -124,6 +134,10 @@ async function tryBackups() {
   if (copy.answer === null) return `backup.sh сказал, что всё хорошо, код 0. База из его снимка ${newest} поднялась, а таблицу заказов не прочесть: ${copy.error}.`;
   if (copy.answer !== wanted) return `База из нового снимка поднялась, но заказов в ней ${copy.answer.split(" ")[0]}, а в живой — ${wanted.split(" ")[0]}.`;
 
+  const kept = list(SNAPSHOTS);
+  if (!kept.includes(previous)) return `Снимок получается верный. Но остался он один: предыдущий, ${previous}, скрипт удалил. Если сегодня днём что-то стёрли, а заметили завтра, в новом снимке этого уже не будет.`;
+  if (kept.includes(older)) return `Снимок получается верный, и предыдущий на месте. Но и ${older} всё ещё лежит, снимков стало ${kept.length}. С каждой ночью их будет больше, пока не кончится место.`;
+
   // Ночью база на минуту перестала отвечать.
   await sleep(1100); // имя снимка — время с точностью до секунды
   await door("base", "/stop");
@@ -133,7 +147,8 @@ async function tryBackups() {
     await ready(15_000);
   }
   const left = list(SNAPSHOTS);
-  if (left.length === 0) return `Снимок получается верный. Но мы остановили базу и запустили backup.sh ещё раз: нового снимка нет, а старый он уже стёр. Копий не осталось ни одной${second.code === 0 ? ", а код всё равно 0" : ""}.`;
+  const lost = kept.filter((name) => !left.includes(name));
+  if (lost.length > 0) return `Снимок получается верный. Но мы остановили базу и запустили backup.sh ещё раз: нового снимка нет, а прежний, ${lost.join(", ")}, он уже стёр${second.code === 0 ? ", и код всё равно 0" : ""}. Несколько таких ночей подряд, и копий не останется.`;
   if (second.code === 0) return "Снимок получается верный. Но мы остановили базу и запустили backup.sh ещё раз. Снять было нечего, а он закончил с кодом 0. Утром все будут думать, что копия есть.";
   if (!readdirSync(`${SNAPSHOTS}/${left.at(-1)}`).includes("PG_VERSION")) return `Базу остановили, backup.sh честно сообщил об ошибке, но оставил после себя пустой снимок ${left.at(-1)}. Он самый свежий, и восстанавливать возьмут его.`;
   return null;
@@ -213,7 +228,7 @@ export default {
         const history = list(WAL).filter((file) => file.endsWith(".history"));
         const copies = [
           { good: true, at: build("one", fresh, [...history, ...files]), text: "Копия хорошая: в ней есть всё, до последнего заказа" },
-          { at: build("two", NIGHT, []), text: "Копия вчерашняя: база из неё поднимается, а сегодняшних заказов в ней нет" },
+          { at: build("two", NIGHT, []), text: "В копии только утренний снимок, без журнала: база из неё поднимается, а сегодняшних заказов в ней нет" },
           { at: build("three", fresh, [...history, files[0], files[2]]), text: "В журнале копии не хватает куска из середины: база поднимается без ошибки, а двух последних заказов в ней нет" },
           { at: build("four", fresh, [...history, files[0], files[1]]), text: "Последний кусок журнала в копию не попал: заказа, сделанного три минуты назад, в ней нет" },
           { at: build("five", fresh, [...history, ...files]), text: "В снимке не было файла с таблицей заказов. База поднимается, и последний заказ в ней есть: его принёс журнал. А прежних тысяч нет" },
@@ -235,7 +250,7 @@ export default {
       },
       wrong: [
         { name: "всегда говорит «плохо»", why: /хорошая[^]*плохой/, edit: `check-backup.sh\n${CHECK}\n+exit 1` },
-        { name: "смотрит, поднялась ли база", why: /вчерашняя/, edit: `check-backup.sh\n${CHECK}\n${RAISE("restore_command = 'cp $copy/wal/%f %p'")}\n+touch $side/recovery.signal\n${START}\n+echo "Поднялась"` },
+        { name: "смотрит, поднялась ли база", why: /только утренний снимок/, edit: `check-backup.sh\n${CHECK}\n${RAISE("restore_command = 'cp $copy/wal/%f %p'")}\n+touch $side/recovery.signal\n${START}\n+echo "Поднялась"` },
         { name: "смотрит, сделан ли заказ сегодня", why: /не хватает куска|три минуты/, edit: `check-backup.sh\n${CHECK}\n${RAISE("restore_command = 'cp $copy/wal/%f %p'")}\n+touch $side/recovery.signal\n${START}\n+[ "$(psql -h localhost -p 5434 -XAtc "select max(made_at) > now() - interval '12 hours' from orders")" = t ]` },
         { name: "сравнивает только номер последнего заказа", why: /прежних тысяч нет/, edit: `check-backup.sh\n${CHECK}\n${RAISE("restore_command = 'cp $copy/wal/%f %p'")}\n+touch $side/recovery.signal\n${START}\n+[ "$(psql -h localhost -p 5434 -XAtc 'select max(id) from orders')" = "$(psql -XAtc 'select max(id) from orders')" ]` },
         { name: "журнал не приложили", why: /хорошая[^]*плохой/, edit: `check-backup.sh\n${CHECK}\n${RAISE()}\n${START}\n+copied=$(psql -h localhost -p 5434 -XAtc "select max(id) from orders")\n+[ "$copied" = "$(psql -XAtc 'select max(id) from orders')" ]` },
@@ -263,12 +278,14 @@ export default {
       },
       wrong: [
         { name: "добавили set -e, большие файлы пропускают по-прежнему", why: /а в живой — 300/, edit: "backup.sh\n+set -e\n snapshots=/copies/snapshots" },
-        { name: "снимает целиком, но о неудаче молчит", why: /с кодом 0/, edit: `backup.sh\n${COPY}\n+pg_basebackup -D $new -c fast\n\n${BIG}` },
-        { name: "старое стирает раньше, чем готово новое", why: /уже стёр/, edit: `backup.sh\n+set -e\n snapshots=/copies/snapshots\n\n${COPY}\n+rm -rf $snapshots/*\n+pg_basebackup -D $new -c fast\n\n${BIG}` },
-        { name: "после неудачи остаётся пустая папка", why: /пустой снимок/, edit: `backup.sh\n+set -e\n snapshots=/copies/snapshots\n\n${COPY}\n+mkdir -p $new\n+pg_basebackup -D $new -c fast\n\n${BIG}` },
+        { name: "снимает целиком, но о неудаче молчит", why: /с кодом 0/, edit: `backup.sh\n${COPY}\n+pg_basebackup -D $new -c fast\n+ls -d $snapshots/* | head -n -2 | xargs -r rm -rf\n\n${BIG}` },
+        { name: "старое стирает раньше, чем готово новое", why: /уже стёр/, edit: `backup.sh\n+set -e\n snapshots=/copies/snapshots\n\n${COPY}\n+ls -d $snapshots/* | head -n -1 | xargs -r rm -rf\n+pg_basebackup -D $new -c fast\n\n${BIG}` },
+        { name: "оставляет только новый снимок", why: /остался он один/, edit: `backup.sh\n+set -e\n snapshots=/copies/snapshots\n\n${COPY}\n+pg_basebackup -D $new -c fast\n+for old in $snapshots/*; do if [ "$old" != "$new" ]; then rm -rf "$old"; fi; done\n\n${BIG}` },
+        { name: "старые снимки не удаляет", why: /не кончится место/, edit: `backup.sh\n+set -e\n snapshots=/copies/snapshots\n\n${COPY}\n+pg_basebackup -D $new -c fast\n\n${BIG}` },
+        { name: "после неудачи остаётся пустая папка", why: /пустой снимок/, edit: `backup.sh\n+set -e\n snapshots=/copies/snapshots\n\n${COPY}\n+mkdir -p $new\n+pg_basebackup -D $new -c fast\n+ls -d $snapshots/* | head -n -2 | xargs -r rm -rf\n\n${BIG}` },
       ],
       right: [
-        { name: "черновик рядом и переименование", edit: `backup.sh\n${COPY}\n+draft=$snapshots/.draft\n+rm -rf $draft\n+pg_basebackup -D $draft -c fast || exit 1\n+mv $draft $new\n\n${BIG}` },
+        { name: "черновик рядом и переименование", edit: `backup.sh\n${COPY}\n+draft=$snapshots/.draft\n+rm -rf $draft\n+pg_basebackup -D $draft -c fast || exit 1\n+mv $draft $new\n+ls -dt $snapshots/* | tail -n +3 | xargs -r rm -rf\n\n${BIG}` },
       ],
     },
   ],

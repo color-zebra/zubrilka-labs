@@ -97,7 +97,9 @@ http.createServer(async (request, response) => {
   if (request.url === "/kill") { wanted = false; await down("SIGQUIT"); return say({}); } // внезапно, как при сбое питания
   if (request.url === "/start") { wanted = true; up(); return say({}); }
   if (request.url === "/faults") { faults = JSON.parse(body); return say({}); }
-  say({ wanted, ready: child !== null && (await open(PORTS[name] ?? INSIDE)), loaded, restarts, falls, said: said || lastWords, lastWords });
+  // Файл сохранили ещё раз, пока программа запускалась: сейчас её перезапустят, и готовой она не считается.
+  const settled = !fits || stamp(fits) === seen;
+  say({ wanted, ready: child !== null && settled && (await open(PORTS[name] ?? INSIDE)), loaded, restarts, falls, said: said || lastWords, lastWords });
 }).listen(9999);
 
 // Вход: всё, что приходит программе, идёт через него.

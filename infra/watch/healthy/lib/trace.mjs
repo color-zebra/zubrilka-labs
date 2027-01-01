@@ -5,7 +5,10 @@
 import { randomBytes } from "node:crypto";
 
 const id = (bytes) => randomBytes(bytes).toString("hex");
-const now = () => String(BigInt(Math.round((performance.timeOrigin + performance.now()) * 1000)) * 1000n);
+// Точное время процесса за несколько часов расходится с системным, у каждой программы по-своему. Поэтому начало отсчёта сверяем.
+let origin = performance.timeOrigin;
+setInterval(() => { origin = Date.now() - performance.now(); }, 10_000).unref();
+const now = () => String(BigInt(Math.round((origin + performance.now()) * 1000)) * 1000n);
 const attribute = ([key, value]) => ({ key, value: { stringValue: String(value) } });
 let ready = [];
 
