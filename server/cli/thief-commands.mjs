@@ -28,7 +28,7 @@ export async function thief(lesson, number) {
 }
 
 /** Сохранённый код сервер подхватывает пару секунд. Дождёмся, иначе запрос попадёт ещё в прежний. */
-const freshCode = () =>
+export const freshCode = () =>
   until(async () => {
     const state = await keeper("GET /state");
     return !state || (state.hash === fingerprint(SRC) && !["building", "starting"].includes(state.status));

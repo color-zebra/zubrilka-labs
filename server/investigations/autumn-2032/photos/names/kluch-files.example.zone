@@ -1,0 +1,7 @@
+$ORIGIN kluch-files.example.
+@       21600 IN SOA  ns1 admin.klyuch.example. ( 2032100501 3600 600 604800 3600 )
+@       21600 IN NS   ns1
+ns1     21600 IN A    192.0.2.53
+@         300 IN A    203.0.113.20
+new       300 IN A    203.0.113.20
+new       300 IN AAAA 2001:db8:20::20

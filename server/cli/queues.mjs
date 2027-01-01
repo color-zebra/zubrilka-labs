@@ -61,7 +61,7 @@ export const worker = (what, n) => keeper(`POST /workers/${what}?n=${n}`);
 export const openTransactions = async () =>
   (await query("SELECT count(*)::integer AS n FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'worker' AND xact_start IS NOT NULL"))[0].n;
 
-const waitingForLock = async (who = "worker") =>
+export const waitingForLock = async (who = "worker") =>
   (await query("SELECT count(*)::integer AS n FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1 AND wait_event_type = 'Lock'", [who]))[0].n;
 
 /**

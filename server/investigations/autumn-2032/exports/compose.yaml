@@ -1,0 +1,38 @@
+# Дело on-and-off: база, пять копий сервера, два nginx, балансировщик облака, гости и программа «Гавани». Запускает capture/exports.mjs.
+name: zubrilka-s20c-d
+x-machine: &machine
+  image: zubrilka-s20c
+  pull_policy: never
+  init: true
+  stop_grace_period: 1s
+  environment: &clock
+    LD_PRELOAD: /usr/lib/faketime.so
+    FAKETIME: "${CLOCK:-+0s}"
+    FAKETIME_DONT_FAKE_MONOTONIC: "1"
+    TZ: Europe/Moscow
+    WORLD: "${WORLD:-real}"
+  volumes: [".:/stand:ro"]
+x-copy: &copy { <<: *machine, mem_limit: 640m, memswap_limit: 640m, command: ["node", "--max-old-space-size=400", "/stand/server.mjs"], depends_on: { postgres: { condition: service_healthy } } }
+x-door: &door { <<: *machine, command: ["nginx", "-c", "/stand/door.conf"] }
+
+services:
+  postgres:
+    image: postgres:18@sha256:979bccfde35445db618c65107d27d08c6c21339d8dc3ad4c830c6633947be0e4
+    command: postgres -c fsync=off -c synchronous_commit=off -c shared_buffers=256MB
+    shm_size: 256m
+    environment: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: klyuch }
+    volumes: ["./init.sql:/docker-entrypoint-initdb.d/init.sql:ro"]
+    healthcheck: { test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], interval: 1s, timeout: 3s, retries: 150 }
+    networks: { yard: { ipv4_address: "${YARD:-10.20.0}.5" } }
+  app-1: { <<: *copy, hostname: app-1, networks: { yard: { ipv4_address: "${YARD:-10.20.0}.11" } } }
+  app-2: { <<: *copy, hostname: app-2, networks: { yard: { ipv4_address: "${YARD:-10.20.0}.12" } } }
+  app-3: { <<: *copy, hostname: app-3, networks: { yard: { ipv4_address: "${YARD:-10.20.0}.13" } } }
+  app-4: { <<: *copy, hostname: app-4, networks: { yard: { ipv4_address: "${YARD:-10.20.0}.14" } } }
+  app-5: { <<: *copy, hostname: app-5, networks: { yard: { ipv4_address: "${YARD:-10.20.0}.15" } } }
+  door-1: { <<: *door, hostname: door-1, networks: { yard: { ipv4_address: "${YARD:-10.20.0}.21" } } }
+  door-2: { <<: *door, hostname: door-2, networks: { yard: { ipv4_address: "${YARD:-10.20.0}.22" } } }
+  balance: { <<: *machine, command: ["node", "/stand/balance.mjs"], networks: { yard: { ipv4_address: "${YARD:-10.20.0}.20" } } }
+  people: { <<: *machine, command: ["sleep", "infinity"], volumes: [".:/stand:ro", "${OUT:-./out}:/out"], networks: { yard: { ipv4_address: "${YARD:-10.20.0}.100" } } }
+
+networks:
+  yard: { ipam: { config: [{ subnet: "${YARD:-10.20.0}.0/24" }] } }
