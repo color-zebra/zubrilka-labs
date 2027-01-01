@@ -7,6 +7,11 @@ export const SITE = "http://tours.example";
 export class Stop extends Error {}
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Чем проверка занята сейчас. Видит это только тот, кто запустил lab check: иначе долгое ожидание похоже на зависание. */
+let aloud = false;
+export const speakUp = () => { aloud = true; };
+export const step = (text) => { if (aloud) console.log(`   ${text}`); };
+
 /** Программа с аргументами: { code, out, err }. env дополняет окружение, limit — сколько секунд ждать. */
 export function run(command, args, { input, env, cwd, limit = 60 } = {}) {
   return new Promise((resolve) => {

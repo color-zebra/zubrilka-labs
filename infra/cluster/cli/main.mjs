@@ -4,7 +4,7 @@ import { base, deploy, doctor, morning, settle } from "./cluster.mjs";
 import { layOut } from "./folder.mjs";
 import { FLOWS, guests } from "./guests.mjs";
 import { nightWithGuests } from "./night.mjs";
-import { LAB, Stop } from "./world.mjs";
+import { LAB, speakUp, Stop } from "./world.mjs";
 
 const HELP = `Команды лаборатории:
 
@@ -50,6 +50,7 @@ async function check(lesson, taskArg) {
   demandLesson(lesson);
   const numbers = taskArg ? [getTask(config, taskArg)] : config.tasks.map((_, index) => index + 1);
   console.log("Убираю всё из кластера и запускаю ваш deploy.sh…");
+  speakUp();
   (await prepare(config)).forEach((line) => console.log(line));
   let solved = 0;
   for (const number of numbers) {

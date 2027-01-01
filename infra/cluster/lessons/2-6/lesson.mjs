@@ -1,6 +1,6 @@
 import { base, copies, restartsOf, tell } from "../../cli/cluster.mjs";
 import { nightWithGuests } from "../../cli/night.mjs";
-import { describe, kubectl, sleep, until, visit } from "../../cli/world.mjs";
+import { describe, kubectl, sleep, step, until, visit } from "../../cli/world.mjs";
 
 const NEWS = "прогулка на крышу театра";
 /** Дозвонится ли программа sms по этому адресу: пробуем изнутри её копии. */
@@ -86,18 +86,22 @@ export default {
           const list = await copies("site");
           return list.length >= 2 && list.every(({ ready }) => ready);
         };
+        step("Жду, пока все копии site проснутся…");
         if ((await until(fresh, 70_000, 1000)) === null) return `Прошла минута с лишним, а копии site не готовы. Перезапусков уже ${await restartsOf("site")}.`;
         const page = await visit("/");
         if (page.status !== 200) return `Гость открыл главную страницу: ${describe(page)}.`;
         if (!page.text.includes(NEWS)) return `Страница открывается, но новинки на ней нет. Внизу написано: версия ${page.version}.`;
         const before = await restartsOf("site");
+        step("Новинка на месте. Смотрю, не перезапускаются ли копии…");
         await sleep(12_000);
         if ((await restartsOf("site")) > before) return "Новая версия открылась, но копии продолжают перезапускаться.";
         const [victim] = await copies("site");
+        step("Подвешиваю одну копию и жду, пока её перезапустят…");
         await tell(victim.name, "hang");
         const restarted = async () => (await copies("site")).every(({ name, restarts }) => name !== victim.name || restarts > victim.restarts);
         const took = await until(restarted, 20_000);
         if (took === null) return "Новая версия у всех. Но мы подвесили одну копию, и за двадцать секунд её никто не перезапустил. Раньше хватало десяти.";
+        step("Перезапустили. Жду, пока она снова проснётся…");
         await until(fresh, 45_000, 1000);
         return null;
       },
@@ -139,6 +143,7 @@ export default {
       note: "Ночь: облако освобождает узел, а гости заходят. Это до трёх минут…",
       async probe() {
         const whole = async () => (await Promise.all(["site", "api", "price"].map((app) => copies(app)))).every((list) => list.length > 0 && list.every(({ ready }) => ready));
+        step("Жду, пока все копии будут готовы к ночи…");
         if ((await until(whole, 70_000, 1000)) === null || (await visit("/")).status !== 200) return "Сайт не открывается ещё до ночи, проверять рано.";
         const { answers, bad, last, ...result } = await nightWithGuests();
         if (bad.length > 0) {

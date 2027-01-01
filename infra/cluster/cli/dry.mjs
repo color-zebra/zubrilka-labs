@@ -8,7 +8,7 @@ import { TOURS } from "./world.mjs";
 mkdirSync(TOURS, { recursive: true });
 let bad = 0;
 for (const lesson of lessons) {
-  const { tasks } = await loadLesson(lesson);
+  const { tasks, together = [] } = await loadLesson(lesson);
   for (const [index, task] of tasks.entries()) {
     const answers = [{ name: "эталон", edit: readSolution(lesson, index + 1) }, ...(task.wrong ?? []), ...(task.right ?? [])];
     for (const { name, edit: text = "" } of answers) {
@@ -20,6 +20,16 @@ for (const lesson of lessons) {
         bad += 1;
         console.log(`${lesson}, задание ${index + 1}, ${name}: ${error.message}`);
       }
+    }
+  }
+  for (const { name, solved, edit: text = "" } of together) {
+    layOut(lesson, { keep: false });
+    try {
+      solved.forEach((number) => edit(readSolution(lesson, number)));
+      edit(text);
+    } catch (error) {
+      bad += 1;
+      console.log(`${lesson}, ${name}: ${error.message}`);
     }
   }
 }

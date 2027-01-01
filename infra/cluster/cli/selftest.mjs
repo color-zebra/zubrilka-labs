@@ -1,7 +1,8 @@
 // Самопроверка лаборатории для авторов и CI. Возвращает кластер и папку к началу урока, поэтому запускают её в своём проекте Docker и в своём клоне.
 // Для каждого задания: начало урока и неверные решения не проходят; эталон проходит, и второй раз подряд тоже; другие верные решения проходят.
+// together в уроке — решены не все задания или не по порядку: вердикт каждого не должен зависеть от соседей.
 // Каждая проверка сама начинается с чистого кластера, поэтому от прошлой попытки в нём ничего не остаётся.
-// lab selftest 2-1 — один урок, 2-1 2 — одно задание, 2-1 2 10 — эталон десять раз подряд.
+// lab selftest 2-1 — один урок, 2-1 2 — одно задание, 2-1 2 10 — эталон десять раз подряд, 2-5 0 — только случаи together.
 import { checkTask, lessons, loadLesson, prepare, readSolution } from "./check.mjs";
 import { edit } from "./edit.mjs";
 import { layOut } from "./folder.mjs";
@@ -30,7 +31,7 @@ export async function selftest(only, onlyTask, times) {
       for (let i = 0; i < index; i += 1) edit(solutions[i]);
     };
     for (const [index, task] of tasks.entries()) {
-      if (onlyTask && onlyTask !== index + 1) continue;
+      if (onlyTask !== undefined && onlyTask !== index + 1) continue;
       const expect = async (wanted, what, answer) => {
         const from = Date.now();
         let problems;
@@ -72,7 +73,18 @@ export async function selftest(only, onlyTask, times) {
         await expect(true, `верно и так: ${name}`, answer);
       }
     }
-    if (!onlyTask) {
+    for (const { name, solved, edit: extra, want } of onlyTask ? [] : (config.together ?? [])) {
+      layOut(lesson, { keep: false });
+      solved.forEach((number) => edit(solutions[number - 1]));
+      edit(extra ?? "");
+      await prepare(config);
+      for (const [number, wanted] of Object.entries(want)) {
+        const problems = await checkTask(tasks[number - 1]).catch((error) => [`  Проверка сломалась: ${error.stack}`]);
+        const ok = wanted instanceof RegExp ? wanted.test(problems.join("\n")) : (problems.length === 0) === wanted && !/сломалась/.test(problems.join());
+        report(ok, `${lesson}, ${name}: задание ${number} ${wanted === true ? "принято" : "отклонено"}`, problems.length ? problems : ["  Проверка сказала «Верно»."]);
+      }
+    }
+    if (onlyTask === undefined) {
       begin(tasks.length);
       await prepare(config);
       for (const [index, task] of tasks.entries()) {

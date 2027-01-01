@@ -1,10 +1,11 @@
-import { base, copies, crowd, deploy, restartsOf, tell } from "../../cli/cluster.mjs";
+import { base, copies, crowd, deploy, morning, restartsOf, settle, tell } from "../../cli/cluster.mjs";
 import { FLOWS } from "../../cli/guests.mjs";
-import { describe, getJson, kubectl, sleep, until, visit } from "../../cli/world.mjs";
+import { describe, getJson, kubectl, sleep, step, until, visit } from "../../cli/world.mjs";
 
 const wanted = async (app) => (await getJson(["deployment", app, "-n", "tours"])).spec.replicas;
 const readyOf = async (app) => (await copies(app)).filter(({ ready }) => ready).length;
 const failed = (answers) => answers.filter(({ status }) => status !== 200);
+const scalingOf = async (app) => (await getJson(["hpa", "-n", "tours"])).items.find(({ spec }) => spec.scaleTargetRef.name === app);
 const share = (answers) => Math.round((failed(answers).length / Math.max(1, answers.length)) * 100);
 /** Соединений у базы 60, десять из них нужны бухгалтерии. */
 const FOR_API = 50;
@@ -22,8 +23,10 @@ export default {
         let grown = null;
         let last = [];
         const answers = await crowd(FLOWS.price, 100, async (all) => {
+          step("Гости идут. Жду, пока копий price станет хотя бы четыре…");
           grown = await until(async () => (await readyOf("price")) >= 4, 75_000, 1000);
           if (grown === null) return;
+          step("Копий хватает. Жду, пока прекратятся ошибки…");
           // Четыре копии справляются впритык, остальные ещё подходят. Ждём не срок, а шесть секунд подряд без ошибок.
           for (const end = Date.now() + 75_000; Date.now() < end;) {
             const from = all.length;
@@ -33,7 +36,7 @@ export default {
           }
         });
         if (grown === null) {
-          const [hpa] = (await getJson(["hpa", "-n", "tours"])).items.filter(({ spec }) => spec.scaleTargetRef.name === "price");
+          const hpa = await scalingOf("price");
           return `Гости шли больше минуты, а копий price ${await readyOf("price")}, хотя нужно хотя бы четыре. Ошибку увидели ${share(answers)} % гостей.${hpa ? "" : " Автомасштабирования для price в кластере нет."}`;
         }
         if (share(last) > 2) return `Копий стало ${await readyOf("price")}, но и после этого ошибку видят ${share(last)} % гостей.`;
@@ -102,28 +105,33 @@ manifests/scaling.yaml
       ],
     },
     {
-      note: "Запускаю deploy.sh днём и посреди вечера, это до четырёх минут…",
+      note: "Запускаю deploy.sh посреди вечера и днём, это до двух минут…",
       async probe() {
-        // День: гостей нет, копий мало. Выкатка не должна поднять лишние. Если гости только что ушли с прошлого задания, кластер ещё минуту
-        // помнит о них и вернёт копии, убранные руками. Поэтому ждём, пока он уберёт их сам.
-        await until(async () => (await wanted("price")) <= 3, 150_000, 2000);
-        await kubectl(["scale", "deployment", "price", "--replicas=2"]);
-        await deploy({ wait: "30s" });
-        const day = await wanted("price");
-        if (day > 3) return `Гостей нет, а выкатка подняла копии price до ${day}.`;
+        // Сначала вечер: если решали и задание 1, копии после него ещё на месте и растить их заново не нужно.
         let evening = 0;
         let least = Infinity;
         const answers = await crowd(FLOWS.price, 100, async () => {
-          // Пять, а не четыре: иначе тройка, вписанная в файл, похожа на обычную убыль на одну копию.
-          if ((await until(async () => (await readyOf("price")) >= 5, 100_000, 1000)) === null) return;
+          step("Вечер, гости идут. Жду, пока копий price прибавится…");
+          if ((await until(async () => (await readyOf("price")) >= 4, 100_000, 1000)) === null) return;
+          // Обычно приходит и пятая. С заявкой побольше хватает четырёх, и это тоже верно.
+          await until(async () => (await readyOf("price")) >= 5, 30_000, 1000);
           await sleep(3000);
           evening = await wanted("price");
+          step("Запускаю deploy.sh посреди вечера и слежу за числом копий…");
           const rolling = deploy({ wait: "30s" });
           for (const end = Date.now() + 12_000; Date.now() < end; await sleep(300)) least = Math.min(least, await wanted("price"));
           await rolling;
         });
         if (evening === 0) return `Гости шли больше минуты, а копий price не прибавилось. Ошибку увидели ${share(answers)} %. Сначала задание 1.`;
-        if (least < evening - 1) return `Вечер, копий price ${evening}. Запустили deploy.sh, и их стало ${least}, посреди потока гостей.`;
+        // Пять копий кластер и сам мог убавить на одну. А четыре — это уже меньше некуда, столько нужно гостям.
+        if (least < Math.max(4, evening - 1)) return `Вечер, копий price ${evening}. Запустили deploy.sh, и их стало ${least}, посреди потока гостей.`;
+        // День — на чистом кластере: о вечерних гостях он помнит ещё минуту и возвращает копии, убранные руками.
+        step("Теперь день. Убираю всё и запускаю deploy.sh, гостей нет…");
+        await morning({ wait: "30s" });
+        const day = await wanted("price");
+        if (day > 3 && (await scalingOf("price"))?.spec.minReplicas > 3) return `Вечером копии на месте. Но и без гостей их ${day}: меньше не разрешает автомасштабирование. Сначала задание 1.`;
+        if (day > 3) return `Гостей нет, а выкатка подняла копии price до ${day}.`;
+        await settle();
         return null;
       },
       wrong: [
@@ -147,9 +155,11 @@ manifests/scaling.yaml
         let last = [];
         let during = [];
         await crowd(FLOWS.api, 110, async (all) => {
+          step("Гости идут. Жду, пока копий api станет столько, сколько разрешает потолок…");
           await sleep(45_000);
           await until(async () => (await readyOf("api")) >= 5, 30_000, 1000);
           await sleep(3000);
+          step("Заменяю копии api, гости не уходят…");
           const before = all.length;
           await kubectl(["rollout", "restart", "deployment", "api"]);
           await kubectl(["rollout", "status", "deployment", "api", "--timeout=60s"], { limit: 70 });
@@ -228,6 +238,7 @@ manifests/scaling.yaml
         let healed = null;
         await crowd(FLOWS.api, 30, async () => {
           await sleep(2000);
+          step("База замолчала на полминуты. Слежу, не перезапускаются ли копии api…");
           await base("sleep?ms=30000");
           await sleep(34_000);
           healed = await until(async () => (await visit(FLOWS.api)).status === 200, 15_000);
@@ -237,6 +248,7 @@ manifests/scaling.yaml
         if (added > 0) return `База задумалась на полминуты, и за это время копии api перезапустились: ${added}. Базу это не разбудило, а гости ждали дольше.`;
         if (healed === null) return "База уже проснулась, а api так и не пришёл в себя.";
         const [victim] = now.filter(({ ready }) => ready);
+        step("База проснулась. Подвешиваю одну копию api и жду, пока её перезапустят…");
         await tell(victim.name, "hang");
         const restarted = async () => (await copies("api")).every(({ name, restarts }) => name !== victim.name || restarts > victim.restarts);
         if ((await until(restarted, 25_000)) === null) return `Заминку базы копии пережили. Но мы подвесили одну из них, и за 25 секунд её никто не перезапустил.`;
@@ -275,5 +287,34 @@ manifests/scaling.yaml
 +              path: /ready` },
       ],
     },
+  ],
+  // Соседние задания решены по-разному, и проверяют их подряд на одном кластере, как у ученика.
+  together: [
+    { name: "первое не решено, второе решено", solved: [2], want: { 1: false, 2: /Сначала задание 1/ } },
+    { name: "в первом заявка слишком большая, второе решено", solved: [2], edit: `manifests/price.yaml
+             requests:
++              cpu: 400m
+               memory: 64Mi`, want: { 1: false, 2: /Сначала задание 1/ } },
+    { name: "в первом много копий навсегда, второе решено", solved: [2], edit: `manifests/scaling.yaml
+     name: price
+-  minReplicas: 2
++  minReplicas: 6`, want: { 1: false, 2: /Сначала задание 1/ } },
+    { name: "в первом заявка с запасом, второе решено", solved: [2], edit: `manifests/price.yaml
+             requests:
++              cpu: 150m
+               memory: 64Mi`, want: { 1: true, 2: true } },
+    { name: "в первом заявка вдвое меньше, второе решено", solved: [2], edit: `manifests/price.yaml
+             requests:
++              cpu: 50m
+               memory: 64Mi`, want: { 1: true, 2: true } },
+    { name: "первое решено, второе нет", solved: [1], want: { 1: true, 2: /посреди потока гостей/ } },
+    { name: "первое решено, во втором вписали среднее", solved: [1], edit: `manifests/price.yaml
+-  replicas: 2
++  replicas: 3`, want: { 1: true, 2: /посреди потока гостей/ } },
+    { name: "первое решено, во втором подняли наименьшее число", solved: [1], edit: `manifests/scaling.yaml
+     name: price
+-  minReplicas: 2
++  minReplicas: 3`, want: { 1: true, 2: /посреди потока гостей/ } },
+    { name: "третье не решено, четвёртое решено", solved: [1, 2, 4], want: { 3: false, 4: true } },
   ],
 };
