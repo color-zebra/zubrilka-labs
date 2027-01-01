@@ -4,7 +4,7 @@ backup.sh
  snapshots=/copies/snapshots
 
 -draft=/tmp/snapshot
- 
+
 -# Старые снимки занимают место.
 -rm -rf $snapshots/*
 -rm -rf $draft
