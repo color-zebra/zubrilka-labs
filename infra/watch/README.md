@@ -138,7 +138,7 @@ node --experimental-loader=@opentelemetry/instrumentation/hook.mjs --import ./in
 - **`bash: ./backup.sh: cannot execute` или `$'\r': command not found`.** Редактор на Windows сохранил файл с другими концами строк. Запустите `lab check`: он исправит файлы сам и скажет какие.
 - **Обновили репозиторий.** Выполните `docker compose down -v`, потом `docker compose up -d --build`.
 
-**Где проверено:** Windows с Docker Desktop (Docker 28.0.1, 0,5–0,8 ГБ памяти на всё). На Mac лаборатория должна работать, но мы её там не запускали. Не запустилась — напишите, что ответила команда, в
+**Где проверено:** Windows с Docker Desktop (Docker 28.0.1, 0,5–0,8 ГБ памяти на всё) и Linux на процессорах x64 и ARM (около 0,4 ГБ). На Mac лаборатория должна работать, но мы её там не запускали. Не запустилась — напишите, что ответила команда, в
 [Issues](https://github.com/color-zebra/zubrilka-labs/issues).
 
 ## Для авторов
