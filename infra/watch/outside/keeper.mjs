@@ -14,7 +14,7 @@ const name = process.argv[2];
 const INSIDE = 8081;
 const { command, fits, main } = {
   base: { command: ["bash", "/usr/lib/lab/outside/base.sh"] },
-  jaeger: { command: ["jaeger", "--config", "traces.yaml"], fits: TRACES, main: "traces.yaml" },
+  jaeger: { command: ["jaeger", "--config", "traces.yaml", "--set=extensions.jaeger_query.enable_tracing=false"], fits: TRACES, main: "traces.yaml" },
 }[name] ?? { command: ["node", `${name}.mjs`], fits: CODE, main: `${name}.mjs` };
 
 let child = null;

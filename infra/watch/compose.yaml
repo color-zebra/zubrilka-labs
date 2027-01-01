@@ -86,6 +86,23 @@ services:
     volumes: ["logs:/logs"]
     ports: ["127.0.0.1:${LOGS_PORT:-54823}:9428"]
 
+  # Сама не поднимается: docker compose --profile grafana up -d. Уроки и проверки от неё не зависят.
+  grafana:
+    profiles: [grafana]
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
+    restart: unless-stopped
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/breakfast.json
+      # Не ходит в интернет: ни за обновлениями, ни с отчётами.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes: ["./outside/grafana:/etc/grafana/provisioning:ro"]
+    ports: ["127.0.0.1:${GRAFANA_PORT:-54824}:3000"]
+
 volumes:
   data:
   copies:
