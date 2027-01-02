@@ -39,7 +39,8 @@ SELECT
   -- Сколько квартир открыл по-настоящему.
   if(opened, if(extra, 1, 1 + toUInt32(-ln(1 - roll(seed, 311)) * 1.9)), 0) AS really,
   opened AND NOT extra AND roll(seed, 312) < 0.33 * if({world:String} = 'prices' AND after, 0.76, 1) AS form,
-  form AND roll(seed, 313) < 0.56 AS booked,
+  -- Мир, где новый вход на компьютере пускает не всех: форму гость открыл, а забронировать не смог. Вход поменяли 14 октября в 13:40.
+  form AND roll(seed, 313) < 0.56 AND NOT ({world:String} = 'login' AND came_at >= toDateTime('2030-10-14 13:40:00', 'Europe/Moscow') AND device = 'компьютер' AND roll(seed, 340) < 0.3) AS booked,
   -- Новая страница поиска на компьютере: квартира, на которой мышь задержалась, уже запрошена.
   {world:String} = 'truth' AND after AND device = 'компьютер' AND NOT direct AS ahead,
   if(ahead AND roll(seed, 314) < 0.72, 1 + toUInt32(-ln(1 - roll(seed, 315)) * 3.2), 0) AS passed
@@ -79,9 +80,7 @@ CREATE TABLE raw_booked ENGINE = MergeTree ORDER BY seed AS
 SELECT a.seed AS seed, a.browser_id AS browser_id, a.guest_id AS guest_id, a.device AS device, a.after AS after, a.source AS source, a.city AS city,
   t.last + 260 + toUInt32(roll(a.seed, 331) * 400) AS at
 FROM raw_acts AS a JOIN (SELECT seed, max(at) AS last FROM raw_times GROUP BY seed) AS t ON t.seed = a.seed WHERE a.booked;
-INSERT INTO events SELECT at, 'booking', browser_id, guest_id, device, '' FROM raw_booked
--- Мир, где о части броней сервер не узнаёт: гость заплатил в приложении банка и не вернулся.
-WHERE NOT ({world:String} = 'bank-app' AND after AND roll(seed, 340) < if(device = 'телефон', 0.42, 0.06));
+INSERT INTO events SELECT at, 'booking', browser_id, guest_id, device, '' FROM raw_booked;
 
 -- Брони лежат отдельно и от событий не зависят.
 CREATE TABLE bookings (id UInt32, created_at DateTime, browser_id UInt64, device LowCardinality(String), city LowCardinality(String), status LowCardinality(String), is_test UInt8)
