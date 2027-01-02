@@ -65,7 +65,7 @@ export default ({ read }) => {
     rollout: { lines: `$ tail -6 rollout.log\n${read("rollout.log")}` },
     "booking-log": { lines: lines.filter((line) => line.includes("[money]") && line.includes("booking=1774049")).join("\n") },
     "saved-terms": {
-      rows: pressed.map((b) => [String(b.id), b.city, `${number(b.price)} ₽`, `${b.terms.freeDays} дня`, `${b.terms.freeUntilHour}:00`]),
+      rows: pressed.map((b) => [String(b.id), `${b.terms.freeUntilHour}:00`, `${b.terms.freeDays} дня`, b.city, `${number(b.price)} ₽`]),
     },
   };
 };
