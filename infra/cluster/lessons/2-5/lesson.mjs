@@ -4,16 +4,32 @@ import { describe, getJson, kubectl, sleep, step, until, visit } from "../../cli
 
 const wanted = async (app) => (await getJson(["deployment", app, "-n", "tours"])).spec.replicas;
 const readyOf = async (app) => (await copies(app)).filter(({ ready }) => ready).length;
-/** Ждём, пока готовых копий станет need. Число пишем при каждой перемене. */
-async function growth(app, need, limit) {
-  let shown;
-  return until(async () => {
-    const now = await readyOf(app);
+/**
+ * Ждём, пока готовых копий станет need: { enough, now }. Число пишем при каждой перемене. За limit не успели, но кластер
+ * копии прибавляет или хотя бы заказал — компьютер медленный, ждём до longest. Не заказал — ждать дольше незачем.
+ */
+async function growth(app, need, limit, longest = limit) {
+  const began = Date.now();
+  let first;
+  let now;
+  let patient = false;
+  await until(async () => {
+    const shown = now;
+    now = await readyOf(app);
+    first ??= now;
     if (now !== shown) step(`  копий ${app}: ${now}`);
-    shown = now;
-    return now >= need;
-  }, limit, 1000);
+    if (now >= need || Date.now() - began < limit) return now >= need;
+    if (now <= first && (await wanted(app)) <= first) return true;
+    if (!patient && longest > limit) step(`  Копий готово ${now}, нужно ${need}, новые ещё запускаются. Жду дальше…`);
+    patient = true;
+    return false;
+  }, longest, 1000);
+  return { enough: now >= need, now };
 }
+/** Страница открывается. Копии только что запустились, на занятом компьютере первый ответ приходит не сразу. */
+const opens = async (path) => (await until(async () => (await visit(path)).status === 200, 20_000)) !== null;
+/** Сколько шли гости, словами: срок ожидания зависит от того, прибавлялись ли копии. */
+const waited = (from) => (Date.now() - from > 120_000 ? "больше двух минут" : "больше минуты");
 const failed = (answers) => answers.filter(({ status }) => status !== 200);
 const scalingOf = async (app) => (await getJson(["hpa", "-n", "tours"])).items.find(({ spec }) => spec.scaleTargetRef.name === app);
 const share = (answers) => Math.round((failed(answers).length / Math.max(1, answers.length)) * 100);
@@ -36,17 +52,20 @@ export default {
   ready: "Пустить гостей: lab guests price, в соседнем окне — kubectl get hpa. Файлы — в ~/tours.",
   tasks: [
     {
-      note: "Пускаю вечерний поток к price, это до двух минут…",
+      note: "Пускаю вечерний поток к price, это до двух минут, на медленном компьютере дольше…",
       async probe() {
-        if ((await visit(FLOWS.price)).status !== 200) return "Цена не открывается, пускать гостей рано.";
+        if (!(await opens(FLOWS.price))) return "Цена не открывается, пускать гостей рано.";
         const quiet = await wanted("price");
         if (quiet > 3) return `Гостей ещё нет, а копий price уже ${quiet}. Держать их весь день незачем: за каждую платят.`;
-        let grown = null;
+        let grown;
+        let long = "";
         let last = [];
         const answers = await crowd(FLOWS.price, 100, async (all) => {
           step("Гости идут. Жду, пока копий price станет хотя бы четыре…");
-          grown = await growth("price", 4, 75_000);
-          if (grown === null) return;
+          const from = Date.now();
+          grown = await growth("price", 4, 75_000, 150_000);
+          long = waited(from);
+          if (!grown.enough) return;
           step("Копий хватает. Жду, пока прекратятся ошибки…");
           // Четыре копии справляются впритык, остальные ещё подходят. Ждём не срок, а шесть секунд подряд без ошибок.
           for (const end = Date.now() + 75_000; Date.now() < end;) {
@@ -56,9 +75,9 @@ export default {
             if (share(last) <= 2) return;
           }
         });
-        if (grown === null) {
+        if (!grown.enough) {
           const hpa = await scalingOf("price");
-          return `Гости шли больше минуты, а копий price ${await readyOf("price")}, хотя нужно хотя бы четыре. Ошибку увидели ${share(answers)} % гостей.${hpa ? "" : " Автомасштабирования для price в кластере нет."}`;
+          return `Гости шли ${long}, а копий price ${grown.now}, хотя нужно хотя бы четыре. Ошибку увидели ${share(answers)} % гостей.${hpa ? "" : " Автомасштабирования для price в кластере нет."}`;
         }
         if (share(last) > 2) return `Копий стало ${await readyOf("price")}, но и после этого ошибку видят ${share(last)} % гостей.`;
         return null;
@@ -126,14 +145,18 @@ manifests/scaling.yaml
       ],
     },
     {
-      note: "Запускаю deploy.sh посреди вечера и днём, это до двух минут…",
+      note: "Запускаю deploy.sh посреди вечера и днём, это до двух минут, на медленном компьютере дольше…",
       async probe() {
         // Сначала вечер: если решали и задание 1, копии после него ещё на месте и растить их заново не нужно.
         let evening = 0;
+        let long = "";
         let least = Infinity;
         const answers = await crowd(FLOWS.price, 100, async () => {
           step("Вечер, гости идут. Жду, пока копий price прибавится…");
-          if ((await growth("price", 4, 100_000)) === null) return;
+          const from = Date.now();
+          const grown = await growth("price", 4, 100_000, 175_000);
+          long = waited(from);
+          if (!grown.enough) return;
           // Обычно приходит и пятая. С заявкой побольше хватает четырёх, и это тоже верно.
           await growth("price", 5, 30_000);
           await sleep(3000);
@@ -143,7 +166,7 @@ manifests/scaling.yaml
           for (const end = Date.now() + 12_000; Date.now() < end; await sleep(300)) least = Math.min(least, await wanted("price"));
           await rolling;
         });
-        if (evening === 0) return `Гости шли больше минуты, а копий price не прибавилось. Ошибку увидели ${share(answers)} %. Сначала задание 1.`;
+        if (evening === 0) return `Гости шли ${long}, а четырёх копий price так и не набралось. Ошибку увидели ${share(answers)} %. Сначала задание 1.`;
         // Пять копий кластер и сам мог убавить на одну. А четыре — это уже меньше некуда, столько нужно гостям.
         if (least < Math.max(4, evening - 1)) return `Вечер, копий price ${evening}. Запустили deploy.sh, и их стало ${least}, посреди потока гостей.`;
         // День — на чистом кластере: о вечерних гостях он помнит ещё минуту и возвращает копии, убранные руками.
@@ -171,7 +194,7 @@ manifests/scaling.yaml
     {
       note: "Пускаю гостей к api, 110 запросов в секунду, и посреди потока заменяю копии, это до двух минут…",
       async probe() {
-        if ((await visit(FLOWS.api)).status !== 200) return "Свободные места не открываются, пускать гостей рано.";
+        if (!(await opens(FLOWS.api))) return "Свободные места не открываются, пускать гостей рано.";
         await base("forget");
         let last = [];
         let during = [];
